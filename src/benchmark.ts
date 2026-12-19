@@ -443,7 +443,6 @@ function addJoltBox(
   Jolt.destroy(bodyRotation);
   settings.mFriction = friction;
   settings.mRestitution = restitution;
-  settings.mAllowSleeping = allowSleeping;
 
   const body = runtime.bodyInterface.CreateBody(settings);
   Jolt.destroy(settings);
@@ -488,6 +487,7 @@ function addJoltDynamic(
   Jolt.destroy(bodyRotation);
   settings.mFriction = friction;
   settings.mRestitution = restitution;
+  settings.mAllowSleeping = allowSleeping;
 
   const body = runtime.bodyInterface.CreateBody(settings);
   Jolt.destroy(settings);
