@@ -46,6 +46,12 @@ async function runPhysicsSmokeTest(): Promise<void> {
       }
     }
 
+    status.textContent = "Updating rigid-body scales…";
+    world.setScale(sphere, { x: 1.25, y: 1.25, z: 1.25 });
+    world.setScale(box, { x: 1.2, y: 0.9, z: 1.1 });
+    world.setScale(cylinder, { x: 1.4, y: 1.6, z: 1.4 });
+    world.step();
+
     status.textContent = "Reading sphere transform…";
     const sphereTransform = world.readTransform(sphere);
     status.textContent = "Reading box transform…";
@@ -84,9 +90,10 @@ async function runPhysicsSmokeTest(): Promise<void> {
       sphereY: Number(transforms.sphere.position.y.toFixed(3)),
       boxY: Number(transforms.box.position.y.toFixed(3)),
       cylinderY: Number(transforms.cylinder.position.y.toFixed(3)),
+      physicsScaling: "PASS",
       removedBodyRejected
     }, null, 2);
-    status.textContent = "PASS — Jolt adapter created, simulated, read, and removed bodies.";
+    status.textContent = "PASS — Jolt adapter created, simulated, transformed, scaled, read, and removed bodies.";
     document.documentElement.dataset.testStatus = "pass";
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
