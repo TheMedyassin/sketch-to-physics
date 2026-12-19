@@ -16,6 +16,23 @@ let browser;
 let watchdog;
 const browserMessages = [];
 const pageErrors = [];
+let stage = "starting preview server";
+
+// This watchdog covers preview startup, Chromium launch, navigation, the physics
+// benchmark, and browser shutdown. It runs in Node, outside the browser renderer.
+watchdog = setTimeout(() => {
+  console.error(`Smoke test exceeded the 90-second hard timeout during: ${stage}`);
+  console.error("Last browser messages:\n" + browserMessages.slice(-40).join("\n"));
+  console.error("Preview server output:\n" + serverOutput);
+  server.kill("SIGKILL");
+  if (browser) {
+    void browser.close().catch(() => undefined).finally(() => process.exit(1));
+    setTimeout(() => process.exit(1), 5000).unref();
+  } else {
+    process.exit(1);
+  }
+}, 90000);
+
 try {
   let ready = false;
   for (let attempt = 0; attempt < 40; attempt += 1) {
@@ -33,8 +50,12 @@ try {
   }
   if (!ready) throw new Error(`Preview server did not become ready.\n${serverOutput}`);
 
+  stage = "launching Chromium";
+  console.log("[smoke] Launching Chromium.");
   browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+  stage = "creating browser page";
   const page = await browser.newPage();
+  console.log("[smoke] Browser page created.");
   page.on("pageerror", (error) => pageErrors.push(error.message));
   page.on("console", (message) => {
     const entry = `[${message.type()}] ${message.text()}`;
@@ -42,23 +63,14 @@ try {
     if (message.type() === "error") pageErrors.push(message.text());
   });
 
-  // A renderer blocked inside synchronous WASM cannot service Playwright's page-side timeout.
-  // Keep a Node-side watchdog so CI always terminates and reports the last visible milestone.
-  watchdog = setTimeout(() => {
-    console.error("Browser benchmark exceeded the 90-second hard timeout.");
-    console.error("Last browser messages:\n" + browserMessages.slice(-40).join("\n"));
-    server.kill("SIGKILL");
-    if (browser) {
-      void browser.close().catch(() => undefined).finally(() => process.exit(1));
-      setTimeout(() => process.exit(1), 5000).unref();
-    } else {
-      process.exit(1);
-    }
-  }, 90000);
-
+  stage = "loading benchmark page";
   await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/benchmark.html`, { waitUntil: "networkidle" });
+  console.log("[smoke] Benchmark page loaded.");
   await page.locator("#body-count").selectOption("100");
+  stage = "starting physics comparison";
   await page.locator("#run").click();
+  console.log("[smoke] Comparison button clicked.");
+  stage = "waiting for physics comparison";
 
   await page.waitForFunction(
     () => {
@@ -87,7 +99,7 @@ try {
   console.log("Both engines initialised and completed a 100-body simulation.");
   console.log(`Final benchmark status: ${progress}`);
 } finally {
-  if (watchdog) clearTimeout(watchdog);
   if (browser) await browser.close();
   server.kill();
+  if (watchdog) clearTimeout(watchdog);
 }
