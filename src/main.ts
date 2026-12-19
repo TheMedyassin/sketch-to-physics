@@ -1,12 +1,57 @@
 import * as THREE from "three";
 import WebGL from "three/addons/capabilities/WebGL.js";
+import { JoltPhysicsWorld, type PhysicsBodyHandle, type PhysicsShape } from "./physics/jolt-world";
 import "./style.css";
 
 const viewport = document.querySelector<HTMLDivElement>("#viewport");
-const message = document.querySelector<HTMLDivElement>("#viewport-message")!;
+const message = document.querySelector<HTMLDivElement>("#viewport-message");
+const engineStatus = document.querySelector<HTMLSpanElement>("#engine-status");
+const sceneStatus = document.querySelector<HTMLSpanElement>("#scene-status");
+const simulationStatus = document.querySelector<HTMLSpanElement>("#simulation-status");
+const bodyCountLabel = document.querySelector<HTMLSpanElement>("#body-count");
 
-if (!viewport) {
-  throw new Error("The workspace viewport could not be found.");
+const addBoxButton = document.querySelector<HTMLButtonElement>("#add-box");
+const addSphereButton = document.querySelector<HTMLButtonElement>("#add-sphere");
+const addCylinderButton = document.querySelector<HTMLButtonElement>("#add-cylinder");
+const runButton = document.querySelector<HTMLButtonElement>("#run-simulation");
+const pauseButton = document.querySelector<HTMLButtonElement>("#pause-simulation");
+const clearButton = document.querySelector<HTMLButtonElement>("#clear-scene");
+
+if (
+  !viewport || !message || !engineStatus || !sceneStatus || !simulationStatus ||
+  !bodyCountLabel || !addBoxButton || !addSphereButton || !addCylinderButton ||
+  !runButton || !pauseButton || !clearButton
+) {
+  throw new Error("The workspace interface could not be found.");
+}
+
+const addButtons = [addBoxButton, addSphereButton, addCylinderButton];
+const allToolbarButtons = [...addButtons, runButton, pauseButton, clearButton];
+
+const FIXED_STEP = 1 / 60;
+const MAX_FRAME_DELTA = 0.1;
+const MAX_SUBSTEPS_PER_FRAME = 5;
+
+type VisibleBody = {
+  handle: PhysicsBodyHandle;
+  mesh: THREE.Mesh;
+};
+
+let physicsWorld: JoltPhysicsWorld | null = null;
+let running = false;
+let disposed = false;
+let accumulator = 0;
+let previousFrameTime = 0;
+let animationFrame = 0;
+
+const visibleBodies: VisibleBody[] = [];
+
+function setEngineStatus(value: string): void {
+  engineStatus.textContent = value;
+}
+
+function setSceneStatus(value: string): void {
+  sceneStatus.textContent = value;
 }
 
 function showViewportError(content: HTMLElement | string): void {
@@ -17,6 +62,143 @@ function showViewportError(content: HTMLElement | string): void {
     message.append(content);
   }
   message.classList.add("is-error");
+  setEngineStatus("Workspace unavailable");
+  setSceneStatus("Unable to start the workspace");
+  allToolbarButtons.forEach((button) => { button.disabled = true; });
+}
+
+function updateBodyCount(): void {
+  const count = visibleBodies.length;
+  bodyCountLabel.textContent = `${count} ${count === 1 ? "object" : "objects"}`;
+  simulationStatus.textContent = `${running ? "Running" : "Paused"} · ${count} ${count === 1 ? "object" : "objects"}`;
+}
+
+function updateToolbar(): void {
+  const ready = physicsWorld !== null;
+  addButtons.forEach((button) => { button.disabled = !ready; });
+  runButton.disabled = !ready || running || visibleBodies.length === 0;
+  pauseButton.disabled = !ready || !running;
+  clearButton.disabled = !ready || visibleBodies.length === 0;
+}
+
+function pauseSimulation(): void {
+  if (!running) return;
+  running = false;
+  accumulator = 0;
+  updateBodyCount();
+  updateToolbar();
+}
+
+function startSimulation(): void {
+  if (!physicsWorld || visibleBodies.length === 0) return;
+  running = true;
+  accumulator = 0;
+  previousFrameTime = performance.now();
+  updateBodyCount();
+  updateToolbar();
+}
+
+function makeSpawnPosition(index: number): { x: number; y: number; z: number } {
+  const column = index % 4;
+  const row = Math.floor(index / 4) % 4;
+  const layer = Math.floor(index / 16);
+  return {
+    x: (column - 1.5) * 1.1,
+    y: 2.2 + layer * 0.9,
+    z: (row - 1.5) * 1.1
+  };
+}
+
+function addShape(type: "box" | "sphere" | "cylinder"): void {
+  if (!physicsWorld) return;
+
+  // Changes to the scene always pause the simulation before editing.
+  pauseSimulation();
+
+  const position = makeSpawnPosition(visibleBodies.length);
+  let shape: PhysicsShape;
+  let geometry: THREE.BufferGeometry;
+  let color: number;
+
+  if (type === "box") {
+    shape = { type: "box", halfExtents: { x: 0.3, y: 0.3, z: 0.3 } };
+    geometry = new THREE.BoxGeometry(0.6, 0.6, 0.6);
+    color = 0x245bff;
+  } else if (type === "sphere") {
+    shape = { type: "sphere", radius: 0.32 };
+    geometry = new THREE.SphereGeometry(0.32, 16, 12);
+    color = 0x25272d;
+  } else {
+    shape = { type: "cylinder", halfHeight: 0.32, radius: 0.29 };
+    geometry = new THREE.CylinderGeometry(0.29, 0.29, 0.64, 16);
+    color = 0xffffff;
+  }
+
+  const material = new THREE.MeshStandardMaterial({
+    color,
+    roughness: 0.82,
+    metalness: 0
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(position.x, position.y, position.z);
+
+  try {
+    const handle = physicsWorld.createBody({
+      shape,
+      position,
+      friction: 0.68,
+      restitution: 0.02
+    });
+    scene.add(mesh);
+    visibleBodies.push({ handle, mesh });
+    updateBodyCount();
+    updateToolbar();
+  } catch (error) {
+    geometry.dispose();
+    material.dispose();
+    console.error("Unable to add a physics object:", error);
+    setSceneStatus("Could not create that object");
+  }
+}
+
+function clearScene(): void {
+  if (!physicsWorld) return;
+  pauseSimulation();
+
+  for (const body of visibleBodies) {
+    physicsWorld.removeBody(body.handle);
+    scene.remove(body.mesh);
+    body.mesh.geometry.dispose();
+    const material = body.mesh.material;
+    if (Array.isArray(material)) {
+      material.forEach((item) => item.dispose());
+    } else {
+      material.dispose();
+    }
+  }
+  visibleBodies.length = 0;
+  updateBodyCount();
+  updateToolbar();
+  setSceneStatus("Scene cleared");
+}
+
+function syncVisibleBodies(): void {
+  if (!physicsWorld) return;
+
+  for (const body of visibleBodies) {
+    const transform = physicsWorld.readTransform(body.handle);
+    body.mesh.position.set(
+      transform.position.x,
+      transform.position.y,
+      transform.position.z
+    );
+    body.mesh.quaternion.set(
+      transform.rotation.x,
+      transform.rotation.y,
+      transform.rotation.z,
+      transform.rotation.w
+    );
+  }
 }
 
 if (!WebGL.isWebGL2Available()) {
@@ -28,27 +210,33 @@ if (!WebGL.isWebGL2Available()) {
 
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 250);
     camera.position.set(8, 7, 10);
-    camera.lookAt(0, 0, 0);
+    camera.lookAt(0, 0.5, 0);
 
     // Low is the intentional default: no antialiasing, shadows, or
-    // device-pixel-ratio scaling beyond 1. Higher quality will be opt-in.
+    // device-pixel-ratio scaling beyond 1. Higher quality remains opt-in.
     const renderer = new THREE.WebGLRenderer({
       antialias: false,
       alpha: false,
       powerPreference: "high-performance"
     });
     renderer.setPixelRatio(1);
-    renderer.setSize(viewport.clientWidth, viewport.clientHeight, false);
+    renderer.setSize(Math.max(1, viewport.clientWidth), Math.max(1, viewport.clientHeight), false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.shadowMap.enabled = false;
     renderer.domElement.className = "viewport-canvas";
-    renderer.domElement.setAttribute("aria-label", "Empty 3D physics workspace");
+    renderer.domElement.setAttribute("aria-label", "3D physics workspace");
 
-    scene.add(new THREE.GridHelper(20, 20, 0x9ba9bf, 0xcbd3df));
+    scene.add(new THREE.AmbientLight(0xffffff, 1.15));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
+    keyLight.position.set(5, 9, 6);
+    scene.add(keyLight);
 
-    const axisLength = 2.2;
-    const axes = new THREE.AxesHelper(axisLength);
+    const grid = new THREE.GridHelper(20, 20, 0x9ba9bf, 0xcbd3df);
+    grid.position.y = 0.002;
+    scene.add(grid);
+
+    const axes = new THREE.AxesHelper(2.2);
     axes.position.y = 0.015;
     scene.add(axes);
 
@@ -60,20 +248,103 @@ if (!WebGL.isWebGL2Available()) {
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       renderer.setSize(width, height, false);
-      render();
     });
-
     resizeObserver.observe(viewport);
 
-    function render(): void {
+    function animate(now: number): void {
+      if (disposed) return;
+      animationFrame = window.requestAnimationFrame(animate);
+
+      if (running && physicsWorld) {
+        const elapsed = Math.min(
+          Math.max(0, (now - previousFrameTime) / 1000),
+          MAX_FRAME_DELTA
+        );
+        previousFrameTime = now;
+        accumulator += elapsed;
+
+        let substeps = 0;
+        while (accumulator >= FIXED_STEP && substeps < MAX_SUBSTEPS_PER_FRAME) {
+          physicsWorld.step(FIXED_STEP);
+          accumulator -= FIXED_STEP;
+          substeps += 1;
+        }
+
+        // Avoid an unbounded catch-up loop after a slow frame or background tab.
+        if (substeps === MAX_SUBSTEPS_PER_FRAME && accumulator > FIXED_STEP) {
+          accumulator = FIXED_STEP;
+        }
+        syncVisibleBodies();
+      } else {
+        previousFrameTime = now;
+      }
+
       renderer.render(scene, camera);
     }
 
-    render();
-    message.remove();
+    addBoxButton.addEventListener("click", () => addShape("box"));
+    addSphereButton.addEventListener("click", () => addShape("sphere"));
+    addCylinderButton.addEventListener("click", () => addShape("cylinder"));
+    runButton.addEventListener("click", startSimulation);
+    pauseButton.addEventListener("click", pauseSimulation);
+    clearButton.addEventListener("click", clearScene);
+
+    updateToolbar();
+    updateBodyCount();
+    setEngineStatus("Loading Jolt physics…");
+    setSceneStatus("Preparing physics floor");
+    animationFrame = window.requestAnimationFrame(animate);
+
+    void JoltPhysicsWorld.create()
+      .then((world) => {
+        physicsWorld = world;
+        try {
+          // The grid is the visible floor; this static body supplies its collision surface.
+          world.createBody({
+            shape: { type: "box", halfExtents: { x: 10, y: 0.25, z: 10 } },
+            position: { x: 0, y: -0.25, z: 0 },
+            motionType: "static",
+            friction: 0.78,
+            restitution: 0
+          });
+        } catch (error) {
+          world.dispose();
+          physicsWorld = null;
+          throw error;
+        }
+
+        message.remove();
+        setEngineStatus("Jolt physics ready");
+        setSceneStatus("Ready · simulation paused");
+        updateToolbar();
+        updateBodyCount();
+      })
+      .catch((error: unknown) => {
+        console.error("Unable to initialise the physics workspace:", error);
+        const detail = error instanceof Error ? error.message : String(error);
+        showViewportError(`Your physics workspace could not start. ${detail}`);
+      });
 
     window.addEventListener("pagehide", () => {
+      disposed = true;
+      window.cancelAnimationFrame(animationFrame);
       resizeObserver.disconnect();
+
+      if (physicsWorld) {
+        physicsWorld.dispose();
+        physicsWorld = null;
+      }
+
+      for (const body of visibleBodies) {
+        body.mesh.geometry.dispose();
+        const material = body.mesh.material;
+        if (Array.isArray(material)) {
+          material.forEach((item) => item.dispose());
+        } else {
+          material.dispose();
+        }
+      }
+      visibleBodies.length = 0;
       renderer.dispose();
     }, { once: true });
   } catch (error) {
