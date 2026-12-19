@@ -3,27 +3,27 @@ import WebGL from "three/addons/capabilities/WebGL.js";
 import { JoltPhysicsWorld, type PhysicsBodyHandle, type PhysicsShape } from "./physics/jolt-world";
 import "./style.css";
 
-const viewport = document.querySelector<HTMLDivElement>("#viewport");
-const message = document.querySelector<HTMLDivElement>("#viewport-message");
-const engineStatus = document.querySelector<HTMLSpanElement>("#engine-status");
-const sceneStatus = document.querySelector<HTMLSpanElement>("#scene-status");
-const simulationStatus = document.querySelector<HTMLSpanElement>("#simulation-status");
-const bodyCountLabel = document.querySelector<HTMLSpanElement>("#body-count");
-
-const addBoxButton = document.querySelector<HTMLButtonElement>("#add-box");
-const addSphereButton = document.querySelector<HTMLButtonElement>("#add-sphere");
-const addCylinderButton = document.querySelector<HTMLButtonElement>("#add-cylinder");
-const runButton = document.querySelector<HTMLButtonElement>("#run-simulation");
-const pauseButton = document.querySelector<HTMLButtonElement>("#pause-simulation");
-const clearButton = document.querySelector<HTMLButtonElement>("#clear-scene");
-
-if (
-  !viewport || !message || !engineStatus || !sceneStatus || !simulationStatus ||
-  !bodyCountLabel || !addBoxButton || !addSphereButton || !addCylinderButton ||
-  !runButton || !pauseButton || !clearButton
-) {
-  throw new Error("The workspace interface could not be found.");
+function getRequiredElement<T extends HTMLElement>(selector: string): T {
+  const element = document.querySelector<T>(selector);
+  if (!element) {
+    throw new Error(`The required workspace element "${selector}" could not be found.`);
+  }
+  return element;
 }
+
+const viewport = getRequiredElement<HTMLDivElement>("#viewport");
+const message = getRequiredElement<HTMLDivElement>("#viewport-message");
+const engineStatus = getRequiredElement<HTMLSpanElement>("#engine-status");
+const sceneStatus = getRequiredElement<HTMLSpanElement>("#scene-status");
+const simulationStatus = getRequiredElement<HTMLSpanElement>("#simulation-status");
+const bodyCountLabel = getRequiredElement<HTMLSpanElement>("#body-count");
+
+const addBoxButton = getRequiredElement<HTMLButtonElement>("#add-box");
+const addSphereButton = getRequiredElement<HTMLButtonElement>("#add-sphere");
+const addCylinderButton = getRequiredElement<HTMLButtonElement>("#add-cylinder");
+const runButton = getRequiredElement<HTMLButtonElement>("#run-simulation");
+const pauseButton = getRequiredElement<HTMLButtonElement>("#pause-simulation");
+const clearButton = getRequiredElement<HTMLButtonElement>("#clear-scene");
 
 const addButtons = [addBoxButton, addSphereButton, addCylinderButton];
 const allToolbarButtons = [...addButtons, runButton, pauseButton, clearButton];
