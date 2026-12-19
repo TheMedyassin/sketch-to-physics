@@ -40,6 +40,15 @@ function loadJoltModule(): Promise<{ api: any; initMs: number }> {
   return joltModulePromise;
 }
 
+type EscapeDetail = {
+  index: number;
+  shape: string;
+  x: number;
+  y: number;
+  z: number;
+  speed: number;
+};
+
 type Result = {
   engine: string;
   initMs: number;
@@ -48,6 +57,7 @@ type Result = {
   p95Ms: number;
   meanMs: number;
   escaped: number;
+  escapedDetails: EscapeDetail[];
 };
 
 type CcdResult = {
@@ -90,7 +100,8 @@ function makeResult(
   initMs: number,
   buildMs: number,
   timings: number[],
-  escaped: number
+  escaped: number,
+  escapedDetails: EscapeDetail[] = []
 ): Result {
   const meanMs = timings.reduce((sum, value) => sum + value, 0) / Math.max(1, timings.length);
   return {
@@ -100,7 +111,8 @@ function makeResult(
     p50Ms: percentile(timings, 0.5),
     p95Ms: percentile(timings, 0.95),
     meanMs,
-    escaped
+    escaped,
+    escapedDetails
   };
 }
 
@@ -170,6 +182,18 @@ function renderPlatformResults(results: PlatformResult[]): void {
     }
     platformResultsBody.append(row);
   }
+}
+
+const FLOOR_HALF_EXTENT = 12;
+const FLOOR_ESCAPE_MARGIN = 0.5;
+
+function isEscapedPosition(x: number, y: number, z: number): boolean {
+  return !Number.isFinite(x)
+    || !Number.isFinite(y)
+    || !Number.isFinite(z)
+    || y < -2
+    || Math.abs(x) > FLOOR_HALF_EXTENT + FLOOR_ESCAPE_MARGIN
+    || Math.abs(z) > FLOOR_HALF_EXTENT + FLOOR_ESCAPE_MARGIN;
 }
 
 function makePositions(count: number): Array<{ x: number; y: number; z: number }> {
@@ -242,13 +266,23 @@ async function runRapier(count: number): Promise<Result> {
       timings.push((performance.now() - start) / SAMPLE_STEPS);
     }
 
-    let escaped = 0;
-    for (const body of bodies) {
-      const y = body.translation().y;
-      if (!Number.isFinite(y) || y < -2) escaped += 1;
-    }
+    const escapedDetails: EscapeDetail[] = [];
+    bodies.forEach((body, index) => {
+      const position = body.translation();
+      const velocity = body.linvel();
+      if (isEscapedPosition(position.x, position.y, position.z)) {
+        escapedDetails.push({
+          index,
+          shape: ["sphere", "box", "cylinder"][index % 3]!,
+          x: position.x,
+          y: position.y,
+          z: position.z,
+          speed: Math.hypot(velocity.x, velocity.y, velocity.z)
+        });
+      }
+    });
 
-    return makeResult("Rapier", 0, buildMs, timings, escaped);
+    return makeResult("Rapier", 0, buildMs, timings, escapedDetails.length, escapedDetails);
   } finally {
     world.free();
   }
@@ -455,16 +489,33 @@ async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
   }
   console.info("[jolt] measured steps complete");
 
-  let escaped = 0;
-  for (const body of runtime.bodies.slice(1)) {
+  const escapedDetails: EscapeDetail[] = [];
+  const Jolt = runtime.api;
+  runtime.bodies.slice(1).forEach((body, index) => {
     const position = body.GetPosition();
+    const velocity = body.GetLinearVelocity();
     const x = position.GetX();
     const y = position.GetY();
     const z = position.GetZ();
-    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || y < -2) escaped += 1;
-  }
+    const vx = velocity.GetX();
+    const vy = velocity.GetY();
+    const vz = velocity.GetZ();
 
-  return makeResult("Jolt", runtime.initMs, buildMs, timings, escaped);
+    if (isEscapedPosition(x, y, z)) {
+      escapedDetails.push({
+        index,
+        shape: ["sphere", "box", "cylinder"][index % 3]!,
+        x,
+        y,
+        z,
+        speed: Math.hypot(vx, vy, vz)
+      });
+    }
+    Jolt.destroy(position);
+    Jolt.destroy(velocity);
+  });
+
+  return makeResult("Jolt", runtime.initMs, buildMs, timings, escapedDetails.length, escapedDetails);
 }
 
 function runRapierCcd(): CcdResult {
@@ -706,6 +757,9 @@ async function runComparison(): Promise<void> {
       result.initMs = rapierInitMs;
       results.push(result);
       log(`Rapier complete: p50 ${result.p50Ms.toFixed(3)} ms, p95 ${result.p95Ms.toFixed(3)} ms, escaped ${result.escaped}.`);
+      if (result.escapedDetails.length > 0) {
+        log(`Rapier escaped-body details: ${JSON.stringify(result.escapedDetails.map((body) => ({ ...body, x: Number(body.x.toFixed(3)), y: Number(body.y.toFixed(3)), z: Number(body.z.toFixed(3)), speed: Number(body.speed.toFixed(3)) })))}`);
+      }
     };
     const joltRun = async () => {
       setProgress("Running Jolt simulation…");
@@ -713,6 +767,9 @@ async function runComparison(): Promise<void> {
       const result = await runJolt(count, joltRuntime);
       results.push(result);
       log(`Jolt complete: p50 ${result.p50Ms.toFixed(3)} ms, p95 ${result.p95Ms.toFixed(3)} ms, escaped ${result.escaped}.`);
+      if (result.escapedDetails.length > 0) {
+        log(`Jolt escaped-body details: ${JSON.stringify(result.escapedDetails.map((body) => ({ ...body, x: Number(body.x.toFixed(3)), y: Number(body.y.toFixed(3)), z: Number(body.z.toFixed(3)), speed: Number(body.speed.toFixed(3)) })))}`);
+      }
     };
 
     if (rapierFirst) {
