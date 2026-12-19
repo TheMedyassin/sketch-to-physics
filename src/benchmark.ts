@@ -261,7 +261,6 @@ async function runRapier(count: number): Promise<Result> {
     });
 
     const buildMs = performance.now() - buildStart;
-    for (let step = 0; step < WARMUP_STEPS; step += 1) world.step();
 
     // Measure groups of steps to reduce timer quantisation. Percentiles are
     // calculated from batch-average step times, not individual-step spikes.
@@ -815,7 +814,7 @@ async function runComparison(): Promise<void> {
       results.push(result);
       log(`Rapier complete: p50 ${result.p50Ms.toFixed(3)} ms, p95 ${result.p95Ms.toFixed(3)} ms, escaped ${result.escaped}.`);
       if (result.escapedDetails.length > 0) {
-        log(`Rapier escaped-body details: ${JSON.stringify(result.escapedDetails.map((body) => ({ ...body, x: Number(body.initialX: Number(body.initialX.toFixed(3)), initialY: Number(body.initialY.toFixed(3)), initialZ: Number(body.initialZ.toFixed(3)), x: Number(body.x.toFixed(3)), y: Number(body.y.toFixed(3)), z: Number(body.z.toFixed(3)), speed: Number(body.speed.toFixed(3)), trace: body.trace.map((point) => ({ step: point.step, x: Number(point.x.toFixed(3)), y: Number(point.y.toFixed(3)), z: Number(point.z.toFixed(3)) })) })))}`);
+        log(`Rapier escaped-body details: ${JSON.stringify(result.escapedDetails)}`);
       }
     };
     const joltRun = async () => {
@@ -825,7 +824,7 @@ async function runComparison(): Promise<void> {
       results.push(result);
       log(`Jolt complete: p50 ${result.p50Ms.toFixed(3)} ms, p95 ${result.p95Ms.toFixed(3)} ms, escaped ${result.escaped}.`);
       if (result.escapedDetails.length > 0) {
-        log(`Jolt escaped-body details: ${JSON.stringify(result.escapedDetails.map((body) => ({ ...body, x: Number(body.x.toFixed(3)), y: Number(body.y.toFixed(3)), z: Number(body.z.toFixed(3)), speed: Number(body.speed.toFixed(3)) })))}`);
+        log(`Jolt escaped-body details: ${JSON.stringify(result.escapedDetails)}`);
       }
     };
 
