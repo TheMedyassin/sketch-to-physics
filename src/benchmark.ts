@@ -7,6 +7,7 @@ const progress = document.querySelector<HTMLDivElement>("#progress")!;
 const resultsBody = document.querySelector<HTMLTableSectionElement>("#results")!;
 const ccdResultsBody = document.querySelector<HTMLTableSectionElement>("#ccd-results")!;
 const rampResultsBody = document.querySelector<HTMLTableSectionElement>("#ramp-results")!;
+const platformResultsBody = document.querySelector<HTMLTableSectionElement>("#platform-results")!;
 const logElement = document.querySelector<HTMLDivElement>("#log")!;
 
 const FIXED_DT = 1 / 60;
@@ -56,6 +57,12 @@ type CcdResult = {
 };
 
 type RampResult = {
+  engine: string;
+  travel: number;
+  passed: boolean;
+};
+
+type PlatformResult = {
   engine: string;
   travel: number;
   passed: boolean;
@@ -148,6 +155,20 @@ function renderRampResults(results: RampResult[]): void {
       row.append(cell);
     }
     rampResultsBody.append(row);
+  }
+}
+
+function renderPlatformResults(results: PlatformResult[]): void {
+  platformResultsBody.replaceChildren();
+  for (const result of results) {
+    const row = document.createElement("tr");
+    const values = [result.engine, result.travel.toFixed(3), result.passed ? "PASS" : "FAIL"];
+    for (const value of values) {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.append(cell);
+    }
+    platformResultsBody.append(row);
   }
 }
 
@@ -311,7 +332,7 @@ function addJoltBox(
   friction = 0.65,
   restitution = 0.08,
   rotation = { x: 0, y: 0, z: 0, w: 1 }
-): void {
+): any {
   const Jolt = runtime.api;
   const extentVector = new Jolt.Vec3(halfExtents.x, halfExtents.y, halfExtents.z);
   const shape = new Jolt.BoxShape(extentVector, 0.05, null);
@@ -337,6 +358,7 @@ function addJoltBox(
   Jolt.destroy(settings);
   runtime.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_Activate);
   runtime.bodies.push(body);
+  return body;
 }
 
 function addJoltDynamic(
@@ -587,6 +609,70 @@ function runJoltRamp(runtime: JoltRuntime): RampResult {
   return { engine: "Jolt", travel, passed: travel > 2 };
 }
 
+function runRapierPlatform(): PlatformResult {
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  world.timestep = FIXED_DT;
+
+  try {
+    const startX = -1;
+    const platform = world.createRigidBody(
+      RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(startX, 0, 0)
+    );
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(2, 0.15, 1).setFriction(0.95).setRestitution(0),
+      platform
+    );
+
+    const ball = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(startX, 0.4, 0)
+        .setCanSleep(false)
+    );
+    world.createCollider(RAPIER.ColliderDesc.ball(0.25).setFriction(0.95).setRestitution(0), ball);
+
+    for (let step = 0; step < 120; step += 1) {
+      const nextX = startX + (2 * (step + 1)) / 120;
+      platform.setNextKinematicTranslation({ x: nextX, y: 0, z: 0 });
+      world.step();
+    }
+
+    const travel = ball.translation().x - startX;
+    return { engine: "Rapier", travel, passed: travel > 1.2 };
+  } finally {
+    world.free();
+  }
+}
+
+function runJoltPlatform(runtime: JoltRuntime): PlatformResult {
+  const Jolt = runtime.api;
+  const startX = -1;
+  const platform = addJoltBox(
+    runtime,
+    { x: startX, y: 0, z: 0 },
+    { x: 2, y: 0.15, z: 1 },
+    Jolt.EMotionType_Kinematic,
+    1,
+    0.95,
+    0
+  );
+  const ball = addJoltDynamic(runtime, { x: startX, y: 0.4, z: 0 }, 0, 0.25, 0.95, 0);
+  const rotation = new Jolt.Quat(0, 0, 0, 1);
+
+  for (let step = 0; step < 120; step += 1) {
+    const nextX = startX + (2 * (step + 1)) / 120;
+    const target = new Jolt.RVec3(nextX, 0, 0);
+    runtime.bodyInterface.MoveKinematic(platform.GetID(), target, rotation, FIXED_DT);
+    runtime.physics.Step(FIXED_DT, 1);
+    Jolt.destroy(target);
+  }
+
+  Jolt.destroy(rotation);
+  const position = ball.GetPosition();
+  const travel = position.GetX() - startX;
+  Jolt.destroy(position);
+  return { engine: "Jolt", travel, passed: travel > 1.2 };
+}
+
 async function runComparison(): Promise<void> {
   runButton.disabled = true;
   resultsBody.innerHTML = "<tr><td colspan=\"7\">Running…</td></tr>";
@@ -658,6 +744,21 @@ async function runComparison(): Promise<void> {
     renderRampResults(rampResults);
     for (const result of rampResults) {
       log(`${result.engine} ramp: travelled ${result.travel.toFixed(3)} m; ${result.passed ? "pass" : "insufficient movement"}.`);
+    }
+
+    setProgress("Testing moving-platform contact…");
+    log("Moving-platform test: carrying a sphere across a kinematic surface.");
+    const platformRuntime = await initialiseJolt();
+    const platformResults: PlatformResult[] = [];
+    try {
+      platformResults.push(runRapierPlatform());
+      platformResults.push(runJoltPlatform(platformRuntime));
+    } finally {
+      destroyJolt(platformRuntime);
+    }
+    renderPlatformResults(platformResults);
+    for (const result of platformResults) {
+      log(`${result.engine} moving platform: travelled ${result.travel.toFixed(3)} m; ${result.passed ? "pass" : "insufficient carry"}.`);
     }
 
     setProgress("Comparison complete. Run it again to reverse engine order and check whether the result is consistent.");
