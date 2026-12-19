@@ -5,6 +5,7 @@ const runButton = document.querySelector<HTMLButtonElement>("#run")!;
 const countSelect = document.querySelector<HTMLSelectElement>("#body-count")!;
 const progress = document.querySelector<HTMLDivElement>("#progress")!;
 const resultsBody = document.querySelector<HTMLTableSectionElement>("#results")!;
+const ccdResultsBody = document.querySelector<HTMLTableSectionElement>("#ccd-results")!;
 const logElement = document.querySelector<HTMLDivElement>("#log")!;
 
 const FIXED_DT = 1 / 60;
@@ -45,6 +46,12 @@ type Result = {
   p95Ms: number;
   meanMs: number;
   escaped: number;
+};
+
+type CcdResult = {
+  engine: string;
+  finalX: number;
+  detected: boolean;
 };
 
 function log(message: string): void {
@@ -102,6 +109,24 @@ function renderResults(results: Result[]): void {
       row.append(cell);
     }
     resultsBody.append(row);
+  }
+}
+
+function renderCcdResults(results: CcdResult[]): void {
+  ccdResultsBody.replaceChildren();
+  for (const result of results) {
+    const row = document.createElement("tr");
+    const values = [
+      result.engine,
+      result.finalX.toFixed(3),
+      result.detected ? "PASS" : "FAIL"
+    ];
+    for (const value of values) {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.append(cell);
+    }
+    ccdResultsBody.append(row);
   }
 }
 
@@ -390,6 +415,88 @@ async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
   return makeResult("Jolt", runtime.initMs, buildMs, timings, escaped);
 }
 
+function runRapierCcd(): CcdResult {
+  const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
+  world.timestep = FIXED_DT;
+
+  try {
+    world.createCollider(RAPIER.ColliderDesc.cuboid(0.05, 2, 2));
+    const bullet = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(-5, 0, 0)
+        .setLinvel(300, 0, 0)
+        .setGravityScale(0)
+        .setCanSleep(false)
+        .setCcdEnabled(true)
+    );
+    world.createCollider(RAPIER.ColliderDesc.ball(0.1).setFriction(0).setRestitution(0), bullet);
+
+    for (let step = 0; step < 8; step += 1) world.step();
+
+    const finalX = bullet.translation().x;
+    return {
+      engine: "Rapier",
+      finalX,
+      detected: finalX >= -0.8 && finalX <= -0.05
+    };
+  } finally {
+    world.free();
+  }
+}
+
+function runJoltCcd(runtime: JoltRuntime): CcdResult {
+  const Jolt = runtime.api;
+  addJoltBox(
+    runtime,
+    { x: 0, y: 0, z: 0 },
+    { x: 0.05, y: 2, z: 2 },
+    Jolt.EMotionType_Static,
+    0,
+    0,
+    0
+  );
+
+  const shape = new Jolt.SphereShape(0.1, null);
+  shape.AddRef();
+  runtime.shapes.push(shape);
+
+  const bodyPosition = new Jolt.RVec3(-5, 0, 0);
+  const bodyRotation = new Jolt.Quat(0, 0, 0, 1);
+  const settings = new Jolt.BodyCreationSettings(
+    shape,
+    bodyPosition,
+    bodyRotation,
+    Jolt.EMotionType_Dynamic,
+    1
+  );
+  Jolt.destroy(bodyPosition);
+  Jolt.destroy(bodyRotation);
+  settings.mGravityFactor = 0;
+  settings.mFriction = 0;
+  settings.mRestitution = 0;
+
+  const body = runtime.bodyInterface.CreateBody(settings);
+  Jolt.destroy(settings);
+  runtime.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_Activate);
+  runtime.bodies.push(body);
+
+  const velocity = new Jolt.Vec3(300, 0, 0);
+  runtime.bodyInterface.SetMotionQuality(body.GetID(), Jolt.EMotionQuality_LinearCast);
+  runtime.bodyInterface.SetLinearVelocity(body.GetID(), velocity);
+  Jolt.destroy(velocity);
+
+  for (let step = 0; step < 8; step += 1) runtime.physics.Step(FIXED_DT, 1);
+
+  const position = body.GetPosition();
+  const finalX = position.GetX();
+  Jolt.destroy(position);
+  return {
+    engine: "Jolt",
+    finalX,
+    detected: finalX >= -0.8 && finalX <= -0.05
+  };
+}
+
 async function runComparison(): Promise<void> {
   runButton.disabled = true;
   resultsBody.innerHTML = "<tr><td colspan=\"7\">Running…</td></tr>";
@@ -432,6 +539,22 @@ async function runComparison(): Promise<void> {
 
     destroyJolt(joltRuntime);
     renderResults(results);
+
+    setProgress("Testing fast-projectile collision…");
+    log("CCD test: firing a fast sphere at a thin wall.");
+    const ccdRuntime = await initialiseJolt();
+    const ccdResults: CcdResult[] = [];
+    try {
+      ccdResults.push(runRapierCcd());
+      ccdResults.push(runJoltCcd(ccdRuntime));
+    } finally {
+      destroyJolt(ccdRuntime);
+    }
+    renderCcdResults(ccdResults);
+    for (const result of ccdResults) {
+      log(`${result.engine} CCD: ${result.detected ? "wall impact detected" : "projectile tunnelled"}, final X ${result.finalX.toFixed(3)} m.`);
+    }
+
     setProgress("Comparison complete. Run it again to reverse engine order and check whether the result is consistent.");
     log("Finished. Results are measured on this device and browser; repeat the run before drawing conclusions.");
   } catch (error) {
