@@ -36,7 +36,7 @@
     <main>
       <p class="eyebrow">DRAWN TO MOTION · ENGINE EVALUATION</p>
       <h1>Physics engine benchmark</h1>
-      <p>This page runs the same simple 3D rigid-body workload against Rapier and Jolt in your browser. It is separate from the main workspace; neither engine has been selected for the product yet.</p>
+      <p>This page runs the same repeatable 3D rigid-body contact workload against Rapier and Jolt in your browser. It is separate from the main workspace; neither engine has been selected for the product yet.</p>
 
       <section class="panel">
         <div class="controls">
@@ -56,11 +56,11 @@
         <h2>Results</h2>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Engine</th><th>Init (ms)</th><th>Build (ms)</th><th>Step p50 (ms)</th><th>Step p95 (ms)</th><th>Mean (ms)</th><th>Escaped</th></tr></thead>
+            <thead><tr><th>Engine</th><th>Init (ms)</th><th>Build (ms)</th><th>Batch p50 / step (ms)</th><th>Batch p95 / step (ms)</th><th>Mean / step (ms)</th><th>Escaped</th></tr></thead>
             <tbody id="results"><tr><td colspan="7">No benchmark run yet.</td></tr></tbody>
           </table>
         </div>
-        <p class="note">Step timings are measured after a warm-up. “Escaped” counts bodies found well below the floor or with invalid coordinates after the run. This is a practical comparison, not a universal ranking.</p>
+        <p class="note">After a warm-up, each timing sample averages eight physics steps to reduce browser timer rounding. The p50 and p95 values describe those batch averages, not individual-step spikes. “Escaped” counts bodies found well below the floor or with invalid coordinates. Repeat runs and test more scenarios before drawing conclusions.</p>
       </section>
 
       <section class="panel">
