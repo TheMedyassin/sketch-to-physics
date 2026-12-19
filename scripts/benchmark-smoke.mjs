@@ -62,38 +62,48 @@ try {
   stage = "loading benchmark page";
   await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/benchmark.html`, { waitUntil: "networkidle" });
   console.log("[smoke] Benchmark page loaded.");
-  await page.locator("#body-count").selectOption("100");
-  stage = "starting physics comparison";
-  await page.locator("#run").click();
-  console.log("[smoke] Comparison button clicked.");
-  stage = "waiting for physics comparison";
+  const bodyCounts = ["100", "250", "500"];
+  for (const bodyCount of bodyCounts) {
+    stage = `running the ${bodyCount}-body physics comparison`;
+    console.log(`[smoke] Starting ${bodyCount}-body comparison.`);
+    await page.locator("#body-count").selectOption(bodyCount);
+    await page.locator("#run").click();
 
-  await page.waitForFunction(
-    () => {
-      const status = document.querySelector("#progress")?.textContent ?? "";
-      return status.includes("Comparison complete") || status.startsWith("Benchmark failed:");
-    },
-    null,
-    { timeout: 120000 }
-  );
+    await page.waitForFunction(
+      () => {
+        const status = document.querySelector("#progress")?.textContent ?? "";
+        return status.includes("Comparison complete") || status.startsWith("Benchmark failed:");
+      },
+      null,
+      { timeout: 20000 }
+    );
 
-  const progress = await page.locator("#progress").textContent();
-  const log = await page.locator("#log").textContent();
-  if (!progress?.includes("Comparison complete")) {
-    throw new Error(`Benchmark did not complete.\nStatus: ${progress}\nBenchmark log: ${log}\nBrowser messages: ${browserMessages.slice(-40).join("\n")}\nBrowser errors: ${pageErrors.join("\n")}`);
+    const progress = await page.locator("#progress").textContent();
+    const log = await page.locator("#log").textContent();
+    if (!progress?.includes("Comparison complete")) {
+      throw new Error(`${bodyCount}-body benchmark did not complete.\nStatus: ${progress}\nBenchmark log: ${log}\nBrowser messages: ${browserMessages.slice(-40).join("\n")}\nBrowser errors: ${pageErrors.join("\n")}`);
+    }
+
+    const rows = await page.locator("#results tr").evaluateAll((elements) =>
+      elements.map((row) => Array.from(row.children, (cell) => cell.textContent?.trim() ?? ""))
+    );
+    const engines = rows.map((row) => row[0]);
+    if (rows.length !== 2 || !engines.includes("Rapier") || !engines.includes("Jolt")) {
+      throw new Error(`Expected Rapier and Jolt result rows for ${bodyCount} bodies, received: ${engines.join(", ")}\nBenchmark log: ${log}`);
+    }
+    const escaped = rows.map((row) => ({ engine: row[0], escaped: row[6] }));
+    if (escaped.some((result) => result.escaped !== "0")) {
+      throw new Error(`Bodies escaped the test floor at ${bodyCount} bodies: ${JSON.stringify(escaped)}`);
+    }
+    console.log(`[smoke] ${bodyCount}-body results: ${JSON.stringify(rows)}`);
   }
 
-  const engines = await page.locator("#results tr td:first-child").allTextContents();
-  if (engines.length !== 2 || !engines.includes("Rapier") || !engines.includes("Jolt")) {
-    throw new Error(`Expected Rapier and Jolt result rows, received: ${engines.join(", ")}\nBenchmark log: ${log}`);
-  }
   if (pageErrors.length > 0) {
     throw new Error(`Browser reported errors:\n${pageErrors.join("\n")}`);
   }
 
-  console.log("Benchmark browser smoke test passed.");
-  console.log("Both engines initialised and completed a 100-body simulation.");
-  console.log(`Final benchmark status: ${progress}`);
+  console.log("Benchmark browser smoke test passed for 100, 250, and 500 bodies.");
+  console.log("Both engines completed all three contact-stack workloads with zero escaped bodies.");
 } finally {
   // The connected Browser is only a client. Kill the BrowserServer to terminate
   // the Chromium process itself, rather than waiting on the client close handshake.
