@@ -167,13 +167,6 @@ async function initialiseJolt(): Promise<JoltRuntime> {
 
   settings.mObjectLayerPairFilter = objectFilter;
   settings.mBroadPhaseLayerInterface = broadPhaseInterface;
-  settings.mObjectVsBroadPhaseLayerFilter = new Jolt.ObjectVsBroadPhaseLayerFilterTable(
-    settings.mBroadPhaseLayerInterface,
-    2,
-    settings.mObjectLayerPairFilter,
-    2
-  );
-
   const objectVsBroadPhaseFilter = new Jolt.ObjectVsBroadPhaseLayerFilterTable(
     settings.mBroadPhaseLayerInterface,
     2,
