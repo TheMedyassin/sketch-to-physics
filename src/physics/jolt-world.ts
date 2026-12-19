@@ -94,7 +94,7 @@ export class JoltPhysicsWorld {
       line: number
     ) => {
       console.error(
-        `Jolt assertion failed: (${Jolt.UTF8ToString(expression)}) ${Jolt.UTF8ToString(message)} at ${Jolt.UTF8ToString(file)}:${line}`
+        `Jolt assertion failed: (${(Jolt as any).UTF8ToString(expression)}) ${(Jolt as any).UTF8ToString(message)} at ${(Jolt as any).UTF8ToString(file)}:${line}`
       );
     };
     settings.mAssertFailedHandler = assertionHandler;
