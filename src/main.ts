@@ -43,6 +43,7 @@ const allToolbarButtons = [
   graphicsQualitySelect
 ];
 
+// A fixed physics step keeps simulation independent from browser render timing.
 const FIXED_STEP = 1 / 60;
 const MAX_FRAME_DELTA = 0.1;
 const MAX_SUBSTEPS_PER_FRAME = 5;
@@ -54,6 +55,8 @@ type VisibleBody = {
   handle: PhysicsBodyHandle;
   mesh: THREE.Mesh;
   type: ObjectType;
+  /** Last scale successfully installed in the physics collider. */
+  physicsScale: THREE.Vector3;
 };
 
 let physicsWorld: JoltPhysicsWorld | null = null;
@@ -69,6 +72,7 @@ let accumulator = 0;
 let previousFrameTime = 0;
 let animationFrame = 0;
 
+// User-created objects live here; floor and editor guides are scene infrastructure.
 const visibleBodies: VisibleBody[] = [];
 let activeScene: THREE.Scene | null = null;
 
@@ -93,6 +97,7 @@ function showViewportError(content: HTMLElement | string): void {
   allToolbarButtons.forEach((button) => { button.disabled = true; });
 }
 
+// Keep object count and run/pause labels synchronised after every edit.
 function updateBodyCount(): void {
   const count = visibleBodies.length;
   bodyCountLabel.textContent = `${count} ${count === 1 ? "object" : "objects"}`;
@@ -100,6 +105,7 @@ function updateBodyCount(): void {
   if (workspaceCanvas) workspaceCanvas.dataset.objectCount = String(count);
 }
 
+// Button state is derived from readiness, selection and placement state.
 function updateToolbar(): void {
   const ready = physicsWorld !== null;
   addButtons.forEach((button) => { button.disabled = !ready; });
@@ -146,6 +152,7 @@ function setTransformMode(mode: TransformMode): void {
   }
 }
 
+// Detach the gizmo and remove the selection highlight from the previous mesh.
 function clearSelection(): void {
   if (selectedBody) {
     const material = selectedBody.mesh.material;
@@ -164,6 +171,7 @@ function clearSelection(): void {
   updateToolbar();
 }
 
+// The same mesh is used for raycast selection and the transform gizmo.
 function selectBody(body: VisibleBody | null): void {
   if (selectedBody === body) return;
   clearSelection();
@@ -185,6 +193,7 @@ function selectBody(body: VisibleBody | null): void {
   setSceneStatus(`${body.type[0]!.toUpperCase()}${body.type.slice(1)} selected · ${currentTransformMode}`);
 }
 
+// Release geometry/material buffers whenever an object or preview leaves the scene.
 function disposeMesh(mesh: THREE.Mesh): void {
   mesh.geometry.dispose();
   const material = mesh.material;
@@ -195,6 +204,7 @@ function disposeMesh(mesh: THREE.Mesh): void {
   }
 }
 
+// The preview is visual-only; cancelling it must never create a physics body.
 function cancelPlacementMode(): void {
   placementType = null;
   setPlacementButtonState(null);
@@ -207,6 +217,7 @@ function cancelPlacementMode(): void {
   updateToolbar();
 }
 
+// Delete the visible mesh and native collider as one editor operation.
 function deleteSelectedBody(): void {
   if (!physicsWorld || !activeScene || !selectedBody) return;
   pauseSimulation();
@@ -222,6 +233,7 @@ function deleteSelectedBody(): void {
   setSceneStatus("Object deleted");
 }
 
+// Editing pauses physics and discards any incomplete fixed-step remainder.
 function pauseSimulation(): void {
   if (!running) return;
   running = false;
@@ -230,6 +242,7 @@ function pauseSimulation(): void {
   updateToolbar();
 }
 
+// Start with an empty accumulator so paused time is not caught up later.
 function startSimulation(): void {
   if (!physicsWorld || visibleBodies.length === 0) return;
   running = true;
@@ -243,6 +256,7 @@ function getObjectCenterHeight(type: ObjectType): number {
   return type === "box" ? 0.3 : 0.32;
 }
 
+// Keep each primitive's visual geometry and physical dimensions together.
 function makeShapeDefinition(type: ObjectType): {
   shape: PhysicsShape;
   geometry: THREE.BufferGeometry;
@@ -273,6 +287,7 @@ function makeShapeDefinition(type: ObjectType): {
   };
 }
 
+// Create the render mesh and Jolt body at the same world-space transform.
 function addShape(type: ObjectType, position: THREE.Vector3): VisibleBody | null {
   if (!physicsWorld || !activeScene) return null;
 
@@ -297,7 +312,7 @@ function addShape(type: ObjectType, position: THREE.Vector3): VisibleBody | null
       friction: 0.68,
       restitution: 0.02
     });
-    const body: VisibleBody = { handle, mesh, type };
+    const body: VisibleBody = { handle, mesh, type, physicsScale: new THREE.Vector3(1, 1, 1) };
     activeScene.add(mesh);
     visibleBodies.push(body);
     updateBodyCount();
@@ -312,6 +327,7 @@ function addShape(type: ObjectType, position: THREE.Vector3): VisibleBody | null
   }
 }
 
+// Remove all editor-created bodies while preserving the shared ground and guides.
 function clearScene(): void {
   if (!physicsWorld || !activeScene) return;
   pauseSimulation();
@@ -329,6 +345,7 @@ function clearScene(): void {
   setSceneStatus("Scene cleared");
 }
 
+// Physics owns motion; copy its transforms into Three.js immediately before drawing.
 function syncVisibleBodies(): void {
   if (!physicsWorld) return;
 
@@ -348,6 +365,7 @@ function syncVisibleBodies(): void {
   }
 }
 
+// The renderer requires WebGL2; report the browser's own compatibility message.
 if (!WebGL.isWebGL2Available()) {
   showViewportError(WebGL.getWebGL2ErrorMessage());
 } else {
@@ -379,6 +397,7 @@ if (!WebGL.isWebGL2Available()) {
 
     type GraphicsQuality = "low" | "medium" | "high";
 
+    // Higher presets are opt-in and trade pixel density/shadow cost for detail.
     function applyGraphicsQuality(quality: GraphicsQuality): void {
       // Low is always the startup profile. Higher profiles only apply after
       // the user explicitly changes this selector.
@@ -492,10 +511,13 @@ if (!WebGL.isWebGL2Available()) {
         const scale = selectedBody.mesh.scale;
         try {
           physicsWorld.setScale(selectedBody.handle, { x: scale.x, y: scale.y, z: scale.z });
+          selectedBody.physicsScale.copy(scale);
           setSceneStatus(`${selectedBody.type[0]!.toUpperCase()}${selectedBody.type.slice(1)} scale updated`);
         } catch (error) {
+          // Keep the render mesh and physics collider aligned when a shape is rejected.
+          selectedBody.mesh.scale.copy(selectedBody.physicsScale);
           console.error("Unable to update the object's physics scale:", error);
-          setSceneStatus("That scale is not supported by the physics body");
+          setSceneStatus("Scale was not applied; the previous size was restored");
         }
       }
     });
@@ -518,28 +540,34 @@ if (!WebGL.isWebGL2Available()) {
           );
         }
       }
-      physicsWorld.setTransform(selectedBody.handle, {
-        position: { x: mesh.position.x, y: mesh.position.y, z: mesh.position.z },
-        rotation: {
-          x: mesh.quaternion.x,
-          y: mesh.quaternion.y,
-          z: mesh.quaternion.z,
-          w: mesh.quaternion.w
-        }
-      });
+      try {
+        physicsWorld.setTransform(selectedBody.handle, {
+          position: { x: mesh.position.x, y: mesh.position.y, z: mesh.position.z },
+          rotation: {
+            x: mesh.quaternion.x,
+            y: mesh.quaternion.y,
+            z: mesh.quaternion.z,
+            w: mesh.quaternion.w
+          }
+        });
+      } catch (error) {
+        console.error("Unable to update the selected physics body:", error);
+        setSceneStatus("That transform could not be applied");
+      }
     });
 
-    function updatePointerRay(event: MouseEvent | PointerEvent): void {
+    function updatePointerRay(event: MouseEvent | PointerEvent): boolean {
       const bounds = canvas.getBoundingClientRect();
-      if (bounds.width <= 0 || bounds.height <= 0) return;
+      if (bounds.width <= 0 || bounds.height <= 0) return false;
       pointer.x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;
       pointer.y = -((event.clientY - bounds.top) / bounds.height) * 2 + 1;
       camera.updateMatrixWorld();
       raycaster.setFromCamera(pointer, camera);
+      return true;
     }
 
     function getPlacementPosition(event: MouseEvent | PointerEvent, type: ObjectType): THREE.Vector3 | null {
-      updatePointerRay(event);
+      if (!updatePointerRay(event)) return null;
       if (!raycaster.ray.intersectPlane(placementPlane, placementIntersection)) return null;
       if (Math.abs(placementIntersection.x) > 9.6 || Math.abs(placementIntersection.z) > 9.6) {
         return null;
@@ -581,6 +609,7 @@ if (!WebGL.isWebGL2Available()) {
       placementPreview.receiveShadow = false;
       placementPreview.renderOrder = 2;
       placementPreview.position.set(0, definition.centerHeight, 0);
+      placementPreview.visible = false;
       activeScene?.add(placementPreview);
 
       canvas.dataset.placementMode = type;
@@ -611,7 +640,7 @@ if (!WebGL.isWebGL2Available()) {
         return;
       }
 
-      updatePointerRay(event);
+      if (!updatePointerRay(event)) return;
       const hits = raycaster.intersectObjects(visibleBodies.map((body) => body.mesh), false);
       if (hits.length > 0) {
         const hitMesh = hits[0]!.object;
@@ -629,6 +658,8 @@ if (!WebGL.isWebGL2Available()) {
     }
 
     function handlePointerDown(event: PointerEvent): void {
+      // Reset a stale suppression flag if a browser omits click after a gizmo drag.
+      if (event.button === 0 && !transformIsDragging) suppressCanvasClick = false;
       if (event.button !== 1 && event.button !== 2) return;
       event.preventDefault();
       activePointer = {
@@ -684,7 +715,7 @@ if (!WebGL.isWebGL2Available()) {
 
     function handlePointerEnd(event: PointerEvent): void {
       if (!activePointer || activePointer.id !== event.pointerId) return;
-      if (canvas.hasPointerCapture(event.pointerId)) {
+      if (event.type !== "lostpointercapture" && canvas.hasPointerCapture(event.pointerId)) {
         canvas.releasePointerCapture(event.pointerId);
       }
       activePointer = null;
@@ -723,11 +754,13 @@ if (!WebGL.isWebGL2Available()) {
     canvas.addEventListener("pointermove", handlePointerMove);
     canvas.addEventListener("pointerup", handlePointerEnd);
     canvas.addEventListener("pointercancel", handlePointerEnd);
+    canvas.addEventListener("lostpointercapture", handlePointerEnd);
     canvas.addEventListener("click", handleCanvasClick);
     canvas.addEventListener("contextmenu", preventViewportContextMenu);
     canvas.addEventListener("wheel", handleWheel, { passive: false });
     window.addEventListener("keydown", handleKeyboardShortcuts);
 
+    // Keep camera projection and drawing-buffer dimensions aligned on resize.
     const resizeObserver = new ResizeObserver(() => {
       const width = Math.max(1, viewport.clientWidth);
       const height = Math.max(1, viewport.clientHeight);
@@ -737,6 +770,7 @@ if (!WebGL.isWebGL2Available()) {
     });
     resizeObserver.observe(viewport);
 
+    // Render continuously, but advance Jolt only while the simulation is running.
     function animate(now: number): void {
       if (disposed) return;
       animationFrame = window.requestAnimationFrame(animate);
@@ -785,8 +819,14 @@ if (!WebGL.isWebGL2Available()) {
     setSceneStatus("Preparing physics floor");
     animationFrame = window.requestAnimationFrame(animate);
 
+    // Load WASM after renderer setup so the user sees the workspace loading state.
     void JoltPhysicsWorld.create()
       .then((world) => {
+        // The page may have started unloading while Jolt was being initialised.
+        if (disposed) {
+          world.dispose();
+          return;
+        }
         physicsWorld = world;
         try {
           // The grid is the visible floor; this static body supplies its collision surface.
@@ -810,11 +850,13 @@ if (!WebGL.isWebGL2Available()) {
         updateBodyCount();
       })
       .catch((error: unknown) => {
+        if (disposed) return;
         console.error("Unable to initialise the physics workspace:", error);
         const detail = error instanceof Error ? error.message : String(error);
         showViewportError(`Your physics workspace could not start. ${detail}`);
       });
 
+    // Dispose listeners, native bodies and GPU resources when this page exits.
     window.addEventListener("pagehide", () => {
       disposed = true;
       window.cancelAnimationFrame(animationFrame);
@@ -823,6 +865,7 @@ if (!WebGL.isWebGL2Available()) {
       canvas.removeEventListener("pointermove", handlePointerMove);
       canvas.removeEventListener("pointerup", handlePointerEnd);
       canvas.removeEventListener("pointercancel", handlePointerEnd);
+      canvas.removeEventListener("lostpointercapture", handlePointerEnd);
       canvas.removeEventListener("click", handleCanvasClick);
       canvas.removeEventListener("contextmenu", preventViewportContextMenu);
       canvas.removeEventListener("wheel", handleWheel);

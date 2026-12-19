@@ -46,6 +46,24 @@ function assertFiniteVector(value: Vector3Like, label: string): void {
   }
 }
 
+
+/** Copy caller-owned shape data so later mutations cannot change our scale basis. */
+function cloneShape(shape: PhysicsShape): PhysicsShape {
+  if (shape.type === "box") return { type: "box", halfExtents: { ...shape.halfExtents } };
+  if (shape.type === "sphere") return { type: "sphere", radius: shape.radius };
+  return { type: "cylinder", halfHeight: shape.halfHeight, radius: shape.radius };
+}
+
+/** Validate material values before passing them into native physics settings. */
+function validateMaterial(friction: number, restitution: number): void {
+  if (!Number.isFinite(friction) || friction < 0) {
+    throw new RangeError("Friction must be a finite number greater than or equal to zero.");
+  }
+  if (!Number.isFinite(restitution) || restitution < 0 || restitution > 1) {
+    throw new RangeError("Restitution must be a finite number between zero and one.");
+  }
+}
+
 function assertPositive(value: number, label: string): void {
   if (!Number.isFinite(value) || value <= 0) {
     throw new RangeError(`${label} must be a finite number greater than zero.`);
@@ -65,6 +83,7 @@ export class JoltPhysicsWorld {
   private readonly bodies = new Map<PhysicsBodyHandle, any>();
   private readonly bodyShapes = new Map<PhysicsBodyHandle, any>();
   private readonly bodyShapeOptions = new Map<PhysicsBodyHandle, PhysicsShape>();
+  private readonly bodyMotionTypes = new Map<PhysicsBodyHandle, "static" | "dynamic" | "kinematic">();
   private nextHandle = 1;
   private disposed = false;
 
@@ -75,72 +94,99 @@ export class JoltPhysicsWorld {
     this.assertionHandler = assertionHandler;
   }
 
+  /**
+   * Build the single-threaded Jolt world used by the browser editor.
+   * JoltSettings owns the collision-filter interfaces after assignment;
+   * JoltInterface takes over those settings when constructed.
+   */
   static async create(): Promise<JoltPhysicsWorld> {
     const Jolt = await initJolt();
     const settings = new Jolt.JoltSettings();
-
-    // The editor currently uses a single-threaded WASM build. This avoids a
-    // SharedArrayBuffer requirement and keeps the same execution model as the
-    // browser benchmark.
-    settings.mMaxWorkerThreads = 0;
-    settings.mMaxBodies = MAX_BODY_COUNT;
-    settings.mMaxBodyPairs = MAX_BODY_PAIRS;
-    settings.mMaxContactConstraints = MAX_CONTACT_CONSTRAINTS;
-
     const assertionHandler = new Jolt.AssertFailedHandlerJS();
-    assertionHandler.OnAssertFailed = (
-      expression: number,
-      message: number,
-      file: number,
-      line: number
-    ) => {
-      console.error(
-        `Jolt assertion failed: (${(Jolt as any).UTF8ToString(expression)}) ${(Jolt as any).UTF8ToString(message)} at ${(Jolt as any).UTF8ToString(file)}:${line}`
-      );
-    };
-    settings.mAssertFailedHandler = assertionHandler;
-
-    const objectLayerFilter = new Jolt.ObjectLayerPairFilterTable(2);
-    objectLayerFilter.EnableCollision(0, 1);
-    objectLayerFilter.EnableCollision(1, 1);
-
-    const broadStatic = new Jolt.BroadPhaseLayer(0);
-    const broadMoving = new Jolt.BroadPhaseLayer(1);
-    const broadPhaseInterface = new Jolt.BroadPhaseLayerInterfaceTable(2, 2);
-    broadPhaseInterface.MapObjectToBroadPhaseLayer(0, broadStatic);
-    broadPhaseInterface.MapObjectToBroadPhaseLayer(1, broadMoving);
-    Jolt.destroy(broadStatic);
-    Jolt.destroy(broadMoving);
-
-    settings.mObjectLayerPairFilter = objectLayerFilter;
-    settings.mBroadPhaseLayerInterface = broadPhaseInterface;
-    const objectVsBroadPhaseFilter = new Jolt.ObjectVsBroadPhaseLayerFilterTable(
-      settings.mBroadPhaseLayerInterface,
-      2,
-      settings.mObjectLayerPairFilter,
-      2
-    );
-    settings.mObjectVsBroadPhaseLayerFilter = objectVsBroadPhaseFilter;
+    let settingsOwned = true;
+    let physics: any = null;
 
     try {
-      const physics = new Jolt.JoltInterface(settings);
+      // Avoid SharedArrayBuffer requirements; the editor runs physics on the main thread.
+      settings.mMaxWorkerThreads = 0;
+      settings.mMaxBodies = MAX_BODY_COUNT;
+      settings.mMaxBodyPairs = MAX_BODY_PAIRS;
+      settings.mMaxContactConstraints = MAX_CONTACT_CONSTRAINTS;
+
+      assertionHandler.OnAssertFailed = (
+        expression: number,
+        message: number,
+        file: number,
+        line: number
+      ) => {
+        console.error(
+          `Jolt assertion failed: (${(Jolt as any).UTF8ToString(expression)}) ${(Jolt as any).UTF8ToString(message)} at ${(Jolt as any).UTF8ToString(file)}:${line}`
+        );
+      };
+      settings.mAssertFailedHandler = assertionHandler;
+
+      // Static bodies use layer 0; dynamic and kinematic bodies use layer 1.
+      const objectLayerFilter = new Jolt.ObjectLayerPairFilterTable(2);
+      objectLayerFilter.EnableCollision(0, 1);
+      objectLayerFilter.EnableCollision(1, 1);
+
+      const broadStatic = new Jolt.BroadPhaseLayer(0);
+      const broadMoving = new Jolt.BroadPhaseLayer(1);
+      const broadPhaseInterface = new Jolt.BroadPhaseLayerInterfaceTable(2, 2);
+      try {
+        broadPhaseInterface.MapObjectToBroadPhaseLayer(0, broadStatic);
+        broadPhaseInterface.MapObjectToBroadPhaseLayer(1, broadMoving);
+      } finally {
+        Jolt.destroy(broadStatic);
+        Jolt.destroy(broadMoving);
+      }
+
+      settings.mObjectLayerPairFilter = objectLayerFilter;
+      settings.mBroadPhaseLayerInterface = broadPhaseInterface;
+      settings.mObjectVsBroadPhaseLayerFilter = new Jolt.ObjectVsBroadPhaseLayerFilterTable(
+        settings.mBroadPhaseLayerInterface,
+        2,
+        settings.mObjectLayerPairFilter,
+        2
+      );
+
+      physics = new Jolt.JoltInterface(settings);
       Jolt.destroy(settings);
+      settingsOwned = false;
+
       return new JoltPhysicsWorld(Jolt, physics, assertionHandler);
     } catch (error) {
-      Jolt.destroy(settings);
+      // Avoid double-destroying settings if their ownership has already moved.
+      if (physics) Jolt.destroy(physics);
+      if (settingsOwned) Jolt.destroy(settings);
       Jolt.destroy(assertionHandler);
       throw error;
     }
   }
 
+  /**
+   * Create one rigid body and register its native resources with this world.
+   * The caller-owned shape reference remains alive until body destruction.
+   */
   createBody(options: PhysicsBodyOptions): PhysicsBodyHandle {
     this.assertUsable();
     assertFiniteVector(options.position, "Body position");
 
     const rotation = options.rotation ?? { x: 0, y: 0, z: 0, w: 1 };
-    if (![rotation.x, rotation.y, rotation.z, rotation.w].every(Number.isFinite)) {
-      throw new TypeError("Body rotation must contain finite x, y, z, and w values.");
+    const rotationLength = Math.hypot(rotation.x, rotation.y, rotation.z, rotation.w);
+    if (!Number.isFinite(rotationLength) || rotationLength < 1e-8) {
+      throw new TypeError("Body rotation must be a finite, non-zero quaternion.");
     }
+    const normalisedRotation = {
+      x: rotation.x / rotationLength,
+      y: rotation.y / rotationLength,
+      z: rotation.z / rotationLength,
+      w: rotation.w / rotationLength
+    };
+
+    const friction = options.friction ?? 0.65;
+    const restitution = options.restitution ?? 0.05;
+    validateMaterial(friction, restitution);
 
     const shape = this.createShape(options.shape);
     const motionType = options.motionType ?? "dynamic";
@@ -151,58 +197,60 @@ export class JoltPhysicsWorld {
         : this.Jolt.EMotionType_Dynamic;
     const objectLayer = motionType === "static" ? 0 : 1;
 
-    const bodyPosition = new this.Jolt.RVec3(
-      options.position.x,
-      options.position.y,
-      options.position.z
-    );
-    const bodyRotation = new this.Jolt.Quat(
-      rotation.x,
-      rotation.y,
-      rotation.z,
-      rotation.w
-    );
+    let bodyPosition: any = null;
+    let bodyRotation: any = null;
+    let settings: any = null;
+    let body: any = null;
+    let bodyAdded = false;
 
-    let settings: any;
-    let body: any;
     try {
-      settings = new this.Jolt.BodyCreationSettings(
-        shape,
-        bodyPosition,
-        bodyRotation,
-        joltMotionType,
-        objectLayer
+      bodyPosition = new this.Jolt.RVec3(options.position.x, options.position.y, options.position.z);
+      bodyRotation = new this.Jolt.Quat(
+        normalisedRotation.x,
+        normalisedRotation.y,
+        normalisedRotation.z,
+        normalisedRotation.w
       );
-      settings.mFriction = options.friction ?? 0.65;
-      settings.mRestitution = options.restitution ?? 0.05;
+      settings = new this.Jolt.BodyCreationSettings(
+        shape, bodyPosition, bodyRotation, joltMotionType, objectLayer
+      );
+      settings.mFriction = friction;
+      settings.mRestitution = restitution;
       settings.mAllowSleeping = options.allowSleeping ?? true;
 
       body = this.bodyInterface.CreateBody(settings);
+      if (!body) throw new Error("Jolt could not create the requested rigid body.");
+
+      const activation = motionType === "static"
+        ? this.Jolt.EActivation_DontActivate
+        : this.Jolt.EActivation_Activate;
+      this.bodyInterface.AddBody(body.GetID(), activation);
+      bodyAdded = true;
+
+      const handle = this.nextHandle++;
+      this.bodies.set(handle, body);
+      this.bodyShapes.set(handle, shape);
+      this.bodyShapeOptions.set(handle, cloneShape(options.shape));
+      this.bodyMotionTypes.set(handle, motionType);
+      return handle;
     } catch (error) {
+      // A body can exist before AddBody succeeds. Remove it only if it entered
+      // the simulation, but always destroy the native body and retained shape.
+      if (body) {
+        const id = body.GetID();
+        if (bodyAdded) this.bodyInterface.RemoveBody(id);
+        this.bodyInterface.DestroyBody(id);
+      }
       shape.Release();
       throw error;
     } finally {
-      this.Jolt.destroy(bodyPosition);
-      this.Jolt.destroy(bodyRotation);
       if (settings) this.Jolt.destroy(settings);
+      if (bodyPosition) this.Jolt.destroy(bodyPosition);
+      if (bodyRotation) this.Jolt.destroy(bodyRotation);
     }
-
-    if (!body) {
-      shape.Release();
-      throw new Error("Jolt could not create the requested rigid body.");
-    }
-
-    const handle = this.nextHandle++;
-    this.bodies.set(handle, body);
-    this.bodyShapes.set(handle, shape);
-    this.bodyShapeOptions.set(handle, options.shape);
-    const activation = motionType === "static"
-      ? this.Jolt.EActivation_DontActivate
-      : this.Jolt.EActivation_Activate;
-    this.bodyInterface.AddBody(body.GetID(), activation);
-    return handle;
   }
 
+  /** Return plain JavaScript transform values, never borrowed WASM wrappers. */
   readTransform(handle: PhysicsBodyHandle): PhysicsTransform {
     this.assertUsable();
     const body = this.bodies.get(handle);
@@ -228,41 +276,59 @@ export class JoltPhysicsWorld {
     return { position, rotation };
   }
 
+  /**
+   * Apply an editor transform. Dynamic bodies have their previous velocity
+   * cleared so manually moving an object does not restore stale momentum.
+   */
   setTransform(handle: PhysicsBodyHandle, transform: PhysicsTransform): void {
     this.assertUsable();
     const body = this.bodies.get(handle);
-    if (!body) throw new Error(`Unknown physics body handle: ${handle}`);
+    const motionType = this.bodyMotionTypes.get(handle);
+    if (!body || !motionType) throw new Error(`Unknown physics body handle: ${handle}`);
 
     assertFiniteVector(transform.position, "Body position");
     const rotation = transform.rotation;
-    if (![rotation.x, rotation.y, rotation.z, rotation.w].every(Number.isFinite)) {
-      throw new TypeError("Body rotation must contain finite x, y, z, and w values.");
+    const rotationLength = Math.hypot(rotation.x, rotation.y, rotation.z, rotation.w);
+    if (!Number.isFinite(rotationLength) || rotationLength < 1e-8) {
+      throw new TypeError("Body rotation must be a finite, non-zero quaternion.");
     }
 
-    const position = new this.Jolt.RVec3(
-      transform.position.x,
-      transform.position.y,
-      transform.position.z
-    );
-    const orientation = new this.Jolt.Quat(
-      rotation.x,
-      rotation.y,
-      rotation.z,
-      rotation.w
-    );
+    let position: any = null;
+    let orientation: any = null;
+    let zeroLinearVelocity: any = null;
+    let zeroAngularVelocity: any = null;
     try {
-      this.bodyInterface.SetPositionAndRotation(
-        body.GetID(),
-        position,
-        orientation,
-        this.Jolt.EActivation_Activate
+      position = new this.Jolt.RVec3(
+        transform.position.x, transform.position.y, transform.position.z
       );
+      orientation = new this.Jolt.Quat(
+        rotation.x / rotationLength,
+        rotation.y / rotationLength,
+        rotation.z / rotationLength,
+        rotation.w / rotationLength
+      );
+
+      if (motionType === "dynamic") {
+        zeroLinearVelocity = new this.Jolt.Vec3(0, 0, 0);
+        zeroAngularVelocity = new this.Jolt.Vec3(0, 0, 0);
+        this.bodyInterface.SetPositionRotationAndVelocity(
+          body.GetID(), position, orientation, zeroLinearVelocity, zeroAngularVelocity
+        );
+      } else {
+        const activation = motionType === "static"
+          ? this.Jolt.EActivation_DontActivate
+          : this.Jolt.EActivation_Activate;
+        this.bodyInterface.SetPositionAndRotation(body.GetID(), position, orientation, activation);
+      }
     } finally {
-      this.Jolt.destroy(position);
-      this.Jolt.destroy(orientation);
+      if (position) this.Jolt.destroy(position);
+      if (orientation) this.Jolt.destroy(orientation);
+      if (zeroLinearVelocity) this.Jolt.destroy(zeroLinearVelocity);
+      if (zeroAngularVelocity) this.Jolt.destroy(zeroAngularVelocity);
     }
   }
 
+  /** Replace the primitive collision shape using the mesh's absolute scale. */
   setScale(handle: PhysicsBodyHandle, scale: Vector3Like): void {
     this.assertUsable();
     const body = this.bodies.get(handle);
@@ -321,6 +387,7 @@ export class JoltPhysicsWorld {
     previousShape?.Release();
   }
 
+  /** Advance the native world by one bounded fixed timestep. */
   step(fixedDeltaSeconds = DEFAULT_FIXED_STEP): void {
     this.assertUsable();
     if (!Number.isFinite(fixedDeltaSeconds) || fixedDeltaSeconds <= 0 || fixedDeltaSeconds > 0.1) {
@@ -329,6 +396,7 @@ export class JoltPhysicsWorld {
     this.physics.Step(fixedDeltaSeconds, 1);
   }
 
+  /** Remove the native body before releasing its retained collision shape. */
   removeBody(handle: PhysicsBodyHandle): void {
     this.assertUsable();
     const body = this.bodies.get(handle);
@@ -342,8 +410,10 @@ export class JoltPhysicsWorld {
     shape?.Release();
     this.bodyShapes.delete(handle);
     this.bodyShapeOptions.delete(handle);
+    this.bodyMotionTypes.delete(handle);
   }
 
+  /** Destroy bodies first, then shape references, then the Jolt physics system. */
   dispose(): void {
     if (this.disposed) return;
 
@@ -358,12 +428,14 @@ export class JoltPhysicsWorld {
     for (const shape of this.bodyShapes.values()) shape.Release();
     this.bodyShapes.clear();
     this.bodyShapeOptions.clear();
+    this.bodyMotionTypes.clear();
 
     this.Jolt.destroy(this.physics);
     this.Jolt.destroy(this.assertionHandler);
     this.disposed = true;
   }
 
+  /** Construct a native shape and keep one caller-owned reference. */
   private createShape(shapeOptions: PhysicsShape): any {
     let shape: any;
 

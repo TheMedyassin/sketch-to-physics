@@ -18,13 +18,17 @@ let runNumber = 0;
 let rapierInitPromise: Promise<number> | null = null;
 let joltModulePromise: Promise<{ api: any; initMs: number }> | null = null;
 
+// Measure module startup once; each comparison still builds independent physics worlds.
 function initialiseRapierModule(): Promise<number> {
   if (!rapierInitPromise) {
     rapierInitPromise = (async () => {
       const started = performance.now();
       await RAPIER.init();
       return performance.now() - started;
-    })();
+    })().catch((error) => {
+      rapierInitPromise = null;
+      throw error;
+    });
   }
   return rapierInitPromise;
 }
@@ -35,7 +39,10 @@ function loadJoltModule(): Promise<{ api: any; initMs: number }> {
       const started = performance.now();
       const api = await initJolt();
       return { api, initMs: performance.now() - started };
-    })();
+    })().catch((error) => {
+      joltModulePromise = null;
+      throw error;
+    });
   }
   return joltModulePromise;
 }
@@ -210,6 +217,7 @@ function isEscapedPosition(x: number, y: number, z: number): boolean {
     || Math.abs(z) > FLOOR_HALF_EXTENT + FLOOR_ESCAPE_MARGIN;
 }
 
+// Both engines receive the same deterministic four-layer contact-stack layout.
 function makePositions(count: number): Array<{ x: number; y: number; z: number }> {
   // Use four aligned layers of identical boxes with a small, consistent
   // clearance. This tests repeatable contact-stack stability without the
@@ -230,6 +238,7 @@ function makePositions(count: number): Array<{ x: number; y: number; z: number }
   });
 }
 
+// Run the contact stack in Rapier and free its native world when the test ends.
 async function runRapier(count: number): Promise<Result> {
   const buildStart = performance.now();
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
@@ -351,6 +360,7 @@ type JoltRuntime = {
   assertHandler: any;
 };
 
+// The runtime owns every native body and shape until destroyJolt() releases them.
 async function initialiseJolt(): Promise<JoltRuntime> {
   const { api: Jolt, initMs } = await loadJoltModule();
   const setupStarted = performance.now();
@@ -413,6 +423,7 @@ async function initialiseJolt(): Promise<JoltRuntime> {
   };
 }
 
+// Create a Jolt box and retain its native shape reference in the active runtime.
 function addJoltBox(
   runtime: JoltRuntime,
   position: { x: number; y: number; z: number },
@@ -451,6 +462,7 @@ function addJoltBox(
   return body;
 }
 
+// Add one dynamic primitive to the current Jolt scenario.
 function addJoltDynamic(
   runtime: JoltRuntime,
   position: { x: number; y: number; z: number },
@@ -496,6 +508,7 @@ function addJoltDynamic(
   return body;
 }
 
+// Destroy bodies before releasing their caller-owned shapes and physics system.
 function destroyJolt(runtime: JoltRuntime): void {
   const Jolt = runtime.api;
   for (const body of runtime.bodies) {
@@ -514,6 +527,7 @@ function destroyJolt(runtime: JoltRuntime): void {
   Jolt.destroy(runtime.assertHandler);
 }
 
+// Run the same stack, warm-up and timing batches used by the Rapier comparison.
 async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
   const buildStart = performance.now();
   console.info("[jolt] creating floor body");
@@ -616,6 +630,7 @@ async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
   return makeResult("Jolt", runtime.initMs, buildMs, timings, escapedDetails.length, escapedDetails);
 }
 
+// A fast projectile crosses several body diameters per step; CCD must stop tunnelling.
 function runRapierCcd(): CcdResult {
   const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
   world.timestep = FIXED_DT;
@@ -645,6 +660,7 @@ function runRapierCcd(): CcdResult {
   }
 }
 
+// Match the Rapier wall test with Jolt's linear-cast motion quality.
 function runJoltCcd(runtime: JoltRuntime): CcdResult {
   const Jolt = runtime.api;
   addJoltBox(
@@ -697,6 +713,7 @@ function runJoltCcd(runtime: JoltRuntime): CcdResult {
   };
 }
 
+// Check gravity and contact response by measuring sphere travel down an incline.
 function runRapierRamp(): RampResult {
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = FIXED_DT;
@@ -735,6 +752,7 @@ function runRapierRamp(): RampResult {
   }
 }
 
+// Jolt counterpart to the same ramp geometry, ball size and simulated duration.
 function runJoltRamp(runtime: JoltRuntime): RampResult {
   const Jolt = runtime.api;
   addJoltBox(runtime, { x: 0, y: -4, z: 0 }, { x: 12, y: 0.25, z: 12 }, Jolt.EMotionType_Static, 0);
@@ -760,6 +778,7 @@ function runJoltRamp(runtime: JoltRuntime): RampResult {
   return { engine: "Jolt", travel, passed: travel > 2 };
 }
 
+// Measure how far a resting sphere is carried by a moving kinematic platform.
 function runRapierPlatform(): PlatformResult {
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = FIXED_DT;
@@ -797,6 +816,7 @@ function runRapierPlatform(): PlatformResult {
   }
 }
 
+// Move the Jolt platform in fixed increments and step it at the same timestep.
 function runJoltPlatform(runtime: JoltRuntime): PlatformResult {
   const Jolt = runtime.api;
   const startX = -1;
@@ -829,11 +849,21 @@ function runJoltPlatform(runtime: JoltRuntime): PlatformResult {
   return { engine: "Jolt", travel, passed: travel > 0.4 };
 }
 
+// Run the stack comparison, then independent CCD, ramp and moving-platform scenarios.
 async function runComparison(): Promise<void> {
   runButton.disabled = true;
   resultsBody.innerHTML = "<tr><td colspan=\"7\">Running…</td></tr>";
+  ccdResultsBody.innerHTML = "<tr><td colspan=\"3\">Waiting for CCD test…</td></tr>";
+  rampResultsBody.innerHTML = "<tr><td colspan=\"3\">Waiting for ramp test…</td></tr>";
+  platformResultsBody.innerHTML = "<tr><td colspan=\"3\">Waiting for platform test…</td></tr>";
   logElement.textContent = "Starting benchmark.";
   const count = Number(countSelect.value);
+
+  if (![100, 250, 500, 1000].includes(count)) {
+    setProgress("Benchmark failed: choose one of the supported body counts.");
+    runButton.disabled = false;
+    return;
+  }
 
   try {
     setProgress("Initialising both engines…");
@@ -867,15 +897,19 @@ async function runComparison(): Promise<void> {
       }
     };
 
-    if (rapierFirst) {
-      await rapierRun();
-      await joltRun();
-    } else {
-      await joltRun();
-      await rapierRun();
+    // Release native resources even if body creation or a simulation step throws.
+    try {
+      if (rapierFirst) {
+        await rapierRun();
+        await joltRun();
+      } else {
+        await joltRun();
+        await rapierRun();
+      }
+    } finally {
+      destroyJolt(joltRuntime);
     }
 
-    destroyJolt(joltRuntime);
     renderResults(results);
 
     setProgress("Testing fast-projectile collision…");

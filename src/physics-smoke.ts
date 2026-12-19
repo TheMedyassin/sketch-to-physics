@@ -1,8 +1,13 @@
 import { JoltPhysicsWorld } from "./physics/jolt-world";
 
-const status = document.querySelector<HTMLDivElement>("#status")!;
-const output = document.querySelector<HTMLPreElement>("#results")!;
+const status = document.querySelector<HTMLDivElement>("#status");
+const output = document.querySelector<HTMLPreElement>("#results");
 
+if (!status || !output) {
+  throw new Error("The physics smoke-test page is missing its status or results element.");
+}
+
+// Exercise Jolt adapter behavior independently of the editor and its renderer.
 async function runPhysicsSmokeTest(): Promise<void> {
   let world: JoltPhysicsWorld | null = null;
 
@@ -39,12 +44,17 @@ async function runPhysicsSmokeTest(): Promise<void> {
       restitution: 0
     });
 
+    // Allow each primitive to settle before checking transform and scale edits.
     status.textContent = "Simulating three shape types…";
     for (let step = 0; step < 240; step += 1) {
       world.step();
-      if ((step + 1) % 30 === 0) {
-      }
     }
+
+    status.textContent = "Applying a rigid-body transform…";
+    world.setTransform(box, {
+      position: { x: 0.5, y: 0.25, z: 0 },
+      rotation: { x: 0, y: 0, z: 0, w: 1 }
+    });
 
     status.textContent = "Updating rigid-body scales…";
     world.setScale(sphere, { x: 1.25, y: 1.25, z: 1.25 });
@@ -56,6 +66,9 @@ async function runPhysicsSmokeTest(): Promise<void> {
     const sphereTransform = world.readTransform(sphere);
     status.textContent = "Reading box transform…";
     const boxTransform = world.readTransform(box);
+    if (Math.abs(boxTransform.position.x - 0.5) > 0.01) {
+      throw new Error("The box transform did not apply the requested position.");
+    }
     status.textContent = "Reading cylinder transform…";
     const cylinderTransform = world.readTransform(cylinder);
     const transforms = {
@@ -90,6 +103,7 @@ async function runPhysicsSmokeTest(): Promise<void> {
       sphereY: Number(transforms.sphere.position.y.toFixed(3)),
       boxY: Number(transforms.box.position.y.toFixed(3)),
       cylinderY: Number(transforms.cylinder.position.y.toFixed(3)),
+      transformUpdate: "PASS",
       physicsScaling: "PASS",
       removedBodyRejected
     }, null, 2);
@@ -102,6 +116,7 @@ async function runPhysicsSmokeTest(): Promise<void> {
     document.documentElement.dataset.testStatus = "fail";
     console.error("Jolt adapter smoke test failed:", error);
   } finally {
+    // Always release the native world, even when an assertion above fails.
     world?.dispose();
   }
 }

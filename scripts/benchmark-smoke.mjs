@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 
+// Serve the production build and exercise the delivered site in Chromium.
 const port = 4173;
 
 function median(values) {
@@ -35,6 +36,7 @@ const browserMessages = [];
 const pageErrors = [];
 let stage = "starting preview server";
 
+// Test the adapter first, then the engine workloads, and finally editor interactions.
 try {
   let ready = false;
   for (let attempt = 0; attempt < 40; attempt += 1) {
@@ -78,6 +80,7 @@ try {
     if (message.type() === "error") pageErrors.push(message.text());
   });
 
+  // Check native allocation, stepping, transforms, shape scaling and removal.
   stage = "testing the Jolt physics adapter";
   console.log("[smoke] Loading the Jolt adapter smoke page in a clean browser context.");
   await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/physics-smoke.html`, { waitUntil: "networkidle" });
@@ -101,6 +104,7 @@ try {
   }
   console.log(`[smoke] Jolt adapter result: ${adapterStatus} ${adapterResults}`);
 
+  // Alternate engine order on repeated runs to reduce first-run timing bias.
   stage = "loading benchmark page";
   await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/benchmark.html`, { waitUntil: "networkidle" });
   console.log("[smoke] Benchmark page loaded.");
@@ -201,6 +205,7 @@ try {
   console.log("Benchmark browser smoke test passed for 100, 250, 500, and 1000 bodies in two balanced-order runs each.");
   console.log("Both engines completed all contact-stack workloads, passed CCD, ramp, and moving-platform checks.");
 
+  // Finish with graphics presets, camera gestures and the editor workflow.
   stage = "testing the main workspace";
   console.log("[smoke] Loading the main 3D workspace.");
   await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/`, { waitUntil: "domcontentloaded" });
@@ -405,6 +410,7 @@ try {
   console.log("[smoke] Main workspace passed: click-to-place, selection, transform-mode switching, deletion, run, pause, and clear.");
 
 } finally {
+  // Stop the browser process and preview server even if an assertion fails.
   // The connected Browser is only a client. Kill the BrowserServer to terminate
   // the Chromium process itself, rather than waiting on the client close handshake.
   if (browserServer) {

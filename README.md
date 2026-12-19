@@ -1,9 +1,46 @@
 # Drawn to Motion
 
-Drawn to Motion is an interactive 3D physics playground where anyone can build, test, and explore ideas in motion.
+Drawn to Motion is a browser-based 3D physics playground. It is being built to make it easier to assemble physical ideas, run them and see how objects behave.
 
-Create platforms and ramps, add balls and other objects, adjust physical properties, and see how your setup behaves. Start with a blank workspace or try an example, then change things and experiment until you get the result you're looking for.
+The current workspace is an early editor foundation. You can add boxes, spheres and cylinders, choose where to place them, select them, and use the Move, Rotate and Scale tools. The live simulation runs on Jolt Physics, and the camera can orbit, pan and zoom around the scene.
 
-It's a place to learn, teach, prototype, play, or simply satisfy your curiosity about how objects move and interact. Everything is designed to be used right in the browser, without a separate desktop application.
+## Using the workspace
 
-Drawn to Motion is under development. The goal is to make hands-on physics experimentation accessible to everyone.
+- Choose **Low**, **Medium** or **High** graphics quality. The workspace always starts in Low; higher settings are applied only when selected.
+- Choose a primitive under **Add**, move the pointer over the floor to preview its position, then click to place it. Press **Esc** to cancel.
+- Click an object to select it. Use **Move**, **Rotate** or **Scale** to edit it, or choose **Delete** to remove it.
+- Right-drag to orbit, middle-drag to pan, and use the mouse wheel to zoom.
+- Use **Run** and **Pause** to control the simulation. Beginning an object edit pauses the simulation.
+
+## Development
+
+The project uses TypeScript, Three.js for rendering and Jolt Physics for the live workspace. Rapier remains in a separate benchmark page for repeatable engine comparisons.
+
+Install dependencies and start the development server:
+
+```sh
+npm install
+npm run dev
+```
+
+Create a production build:
+
+```sh
+npm run build
+npm run preview
+```
+
+Run the browser checks against the production build:
+
+```sh
+npx playwright install chromium
+npm run test:benchmark
+```
+
+The browser test covers the Jolt adapter, Rapier/Jolt benchmark workloads, graphics presets, camera navigation and the current editor controls. GitHub Actions runs the same checks before publishing the site.
+
+## Current scope
+
+This is still an early foundation. The object inspector, editable physical material properties, platforms and ramps, undo/redo, and local experiment saving are planned work rather than features of the current release.
+
+The project runs in the browser and does not require an account or a backend service.

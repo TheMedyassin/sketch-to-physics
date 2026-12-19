@@ -16,6 +16,12 @@
   --line: #e5e9f0;
 }
 
+
+/* Keep keyboard focus visible across links, buttons and native controls. */
+:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
 * { box-sizing: border-box; }
 
 html, body, #app {
@@ -175,6 +181,7 @@ h1 {
   background: #fff;
 }
 
+/* The dot mirrors the chosen preset without changing the Low startup default. */
 .quality-dot { background: #d49a36; width: 6px; height: 6px; }
 .quality-control[data-quality="medium"] .quality-dot { background: #4382e8; }
 .quality-control[data-quality="high"] .quality-dot { background: #24a878; }
@@ -195,7 +202,12 @@ h1 {
 }
 
 .viewport-heading {
-  height: 48px;
+  min-height: 48px;
+  height: auto;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding-top: 10px;
+  padding-bottom: 10px;
   border-bottom: 1px solid #edf0f5;
 }
 
