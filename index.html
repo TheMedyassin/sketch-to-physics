@@ -14,7 +14,7 @@
           <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
           <span>Drawn to Motion</span>
         </a>
-        <div class="topbar-note"><span class="status-dot"></span> Workspace preview</div>
+        <div class="topbar-note"><span class="status-dot"></span><span id="engine-status">Loading physics engine…</span></div>
       </header>
       <main class="workspace">
         <section class="intro" aria-labelledby="page-title">
@@ -33,6 +33,20 @@
             <span class="viewport-title">Untitled experiment</span>
             <span class="viewport-hint">3D VIEWPORT</span>
           </div>
+          <div class="viewport-toolbar" role="toolbar" aria-label="Experiment tools">
+            <div class="toolbar-group" aria-label="Add an object">
+              <span class="toolbar-caption">ADD</span>
+              <button class="tool-button" id="add-box" type="button" disabled>Box</button>
+              <button class="tool-button" id="add-sphere" type="button" disabled>Sphere</button>
+              <button class="tool-button" id="add-cylinder" type="button" disabled>Cylinder</button>
+            </div>
+            <div class="toolbar-group simulation-tools" aria-label="Simulation controls">
+              <span id="simulation-status" class="simulation-status">Paused · 0 objects</span>
+              <button class="tool-button primary" id="run-simulation" type="button" disabled>Run</button>
+              <button class="tool-button" id="pause-simulation" type="button" disabled>Pause</button>
+              <button class="tool-button" id="clear-scene" type="button" disabled>Clear</button>
+            </div>
+          </div>
           <div id="viewport" class="viewport">
             <div id="viewport-message" class="viewport-message" role="status" aria-live="polite">
               <span class="loader-mark" aria-hidden="true"></span>
@@ -40,8 +54,8 @@
             </div>
           </div>
           <div class="viewport-footer">
-            <span><span class="footer-indicator"></span> Scene ready</span>
-            <span>Perspective view</span>
+            <span><span class="footer-indicator"></span><span id="scene-status">Preparing physics world…</span></span>
+            <span id="body-count">0 objects</span>
           </div>
         </section>
         <footer class="page-footer">
