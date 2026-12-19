@@ -226,6 +226,41 @@ export class JoltPhysicsWorld {
     return { position, rotation };
   }
 
+  setTransform(handle: PhysicsBodyHandle, transform: PhysicsTransform): void {
+    this.assertUsable();
+    const body = this.bodies.get(handle);
+    if (!body) throw new Error(`Unknown physics body handle: ${handle}`);
+
+    assertFiniteVector(transform.position, "Body position");
+    const rotation = transform.rotation;
+    if (![rotation.x, rotation.y, rotation.z, rotation.w].every(Number.isFinite)) {
+      throw new TypeError("Body rotation must contain finite x, y, z, and w values.");
+    }
+
+    const position = new this.Jolt.RVec3(
+      transform.position.x,
+      transform.position.y,
+      transform.position.z
+    );
+    const orientation = new this.Jolt.Quat(
+      rotation.x,
+      rotation.y,
+      rotation.z,
+      rotation.w
+    );
+    try {
+      this.bodyInterface.SetPositionAndRotation(
+        body.GetID(),
+        position,
+        orientation,
+        this.Jolt.EActivation_Activate
+      );
+    } finally {
+      this.Jolt.destroy(position);
+      this.Jolt.destroy(orientation);
+    }
+  }
+
   step(fixedDeltaSeconds = DEFAULT_FIXED_STEP): void {
     this.assertUsable();
     if (!Number.isFinite(fixedDeltaSeconds) || fixedDeltaSeconds <= 0 || fixedDeltaSeconds > 0.1) {
