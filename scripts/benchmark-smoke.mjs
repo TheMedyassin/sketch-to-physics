@@ -104,6 +104,14 @@ try {
       throw new Error(`CCD wall-impact test failed: ${JSON.stringify(ccdRows)}`);
     }
     console.log(`[smoke] CCD results after ${bodyCount} bodies: ${JSON.stringify(ccdRows)}`);
+
+    const rampRows = await page.locator("#ramp-results tr").evaluateAll((elements) =>
+      elements.map((row) => Array.from(row.children, (cell) => cell.textContent?.trim() ?? ""))
+    );
+    if (rampRows.length !== 2 || rampRows.some((row) => row[2] !== "PASS")) {
+      throw new Error(`Inclined-ramp test failed: ${JSON.stringify(rampRows)}`);
+    }
+    console.log(`[smoke] Ramp results after ${bodyCount} bodies: ${JSON.stringify(rampRows)}`);
   }
 
   if (pageErrors.length > 0) {
@@ -111,7 +119,7 @@ try {
   }
 
   console.log("Benchmark browser smoke test passed for 100, 250, and 500 bodies.");
-  console.log("Both engines completed all three contact-stack workloads with zero escaped bodies.");
+  console.log("Both engines completed all three contact-stack workloads, passed the CCD wall test, and travelled down the inclined ramp.");
 } finally {
   // The connected Browser is only a client. Kill the BrowserServer to terminate
   // the Chromium process itself, rather than waiting on the client close handshake.
