@@ -144,6 +144,7 @@ type JoltRuntime = {
   physics: any;
   bodyInterface: any;
   bodies: any[];
+  shapes: any[];
   initMs: number;
   assertHandler: any;
 };
@@ -152,8 +153,8 @@ async function initialiseJolt(): Promise<JoltRuntime> {
   const started = performance.now();
   const Jolt: any = await initJolt();
   const settings = new Jolt.JoltSettings();
-  // Match Jolt's browser example: allow a small bounded worker pool.
-  settings.mMaxWorkerThreads = 3;
+  // Use the single-threaded browser build: no SharedArrayBuffer or worker setup required.
+  settings.mMaxWorkerThreads = 0;
 
   const assertFailed = new Jolt.AssertFailedHandlerJS();
   assertFailed.OnAssertFailed = (expression: number, message: number, file: number, line: number) => {
@@ -194,6 +195,7 @@ async function initialiseJolt(): Promise<JoltRuntime> {
     physics,
     bodyInterface: physics.GetPhysicsSystem().GetBodyInterface(),
     bodies: [],
+    shapes: [],
     initMs: performance.now() - started,
     // JoltInterface takes ownership of the three filter interfaces from JoltSettings.
     assertHandler: assertFailed
@@ -214,6 +216,7 @@ function addJoltBox(
   const shape = new Jolt.BoxShape(extentVector, 0.05, null);
   Jolt.destroy(extentVector);
   shape.AddRef();
+  runtime.shapes.push(shape);
 
   const bodyPosition = new Jolt.RVec3(position.x, position.y, position.z);
   const bodyRotation = new Jolt.Quat(0, 0, 0, 1);
@@ -224,8 +227,6 @@ function addJoltBox(
     motionType,
     layer
   );
-  // BodyCreationSettings now holds its own reference to the shape.
-  shape.Release();
   Jolt.destroy(bodyPosition);
   Jolt.destroy(bodyRotation);
   settings.mFriction = friction;
@@ -271,7 +272,6 @@ function addJoltDynamic(
   settings.mFriction = 0.65;
   settings.mRestitution = 0.08;
 
-  // Keep the directly constructed shape alive until its body has been destroyed.
   const body = runtime.bodyInterface.CreateBody(settings);
   Jolt.destroy(settings);
   runtime.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_Activate);
@@ -287,6 +287,10 @@ function destroyJolt(runtime: JoltRuntime): void {
     runtime.bodyInterface.DestroyBody(id);
   }
   runtime.bodies.length = 0;
+
+  // Hold each caller-owned RefTarget reference until every body using it is gone.
+  for (const shape of runtime.shapes) shape.Release();
+  runtime.shapes.length = 0;
 
   Jolt.destroy(runtime.physics);
   Jolt.destroy(runtime.assertHandler);
