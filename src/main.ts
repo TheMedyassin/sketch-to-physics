@@ -24,9 +24,10 @@ const addCylinderButton = getRequiredElement<HTMLButtonElement>("#add-cylinder")
 const runButton = getRequiredElement<HTMLButtonElement>("#run-simulation");
 const pauseButton = getRequiredElement<HTMLButtonElement>("#pause-simulation");
 const clearButton = getRequiredElement<HTMLButtonElement>("#clear-scene");
+const graphicsQualitySelect = getRequiredElement<HTMLSelectElement>("#graphics-quality");
 
 const addButtons = [addBoxButton, addSphereButton, addCylinderButton];
-const allToolbarButtons = [...addButtons, runButton, pauseButton, clearButton];
+const allToolbarButtons = [...addButtons, runButton, pauseButton, clearButton, graphicsQualitySelect];
 
 const FIXED_STEP = 1 / 60;
 const MAX_FRAME_DELTA = 0.1;
@@ -141,6 +142,8 @@ function addShape(type: "box" | "sphere" | "cylinder"): void {
     metalness: 0
   });
   const mesh = new THREE.Mesh(geometry, material);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
   mesh.position.set(position.x, position.y, position.z);
 
   try {
@@ -227,13 +230,76 @@ if (!WebGL.isWebGL2Available()) {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.shadowMap.enabled = false;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.className = "viewport-canvas";
     renderer.domElement.setAttribute("aria-label", "3D physics workspace");
+
+    type GraphicsQuality = "low" | "medium" | "high";
+
+    function applyGraphicsQuality(quality: GraphicsQuality): void {
+      // Low is always the startup profile. Higher profiles only apply after
+      // the user explicitly changes this selector.
+      const devicePixelRatio = window.devicePixelRatio || 1;
+      const pixelRatio = quality === "low"
+        ? 1
+        : quality === "medium"
+          ? Math.min(devicePixelRatio, 1.5)
+          : Math.min(devicePixelRatio, 2);
+
+      const shadowsEnabled = quality !== "low";
+      renderer.setPixelRatio(pixelRatio);
+      renderer.setSize(
+        Math.max(1, viewport.clientWidth),
+        Math.max(1, viewport.clientHeight),
+        false
+      );
+      renderer.shadowMap.enabled = shadowsEnabled;
+      keyLight.castShadow = shadowsEnabled;
+      keyLight.shadow.mapSize.set(quality === "high" ? 2048 : 1024, quality === "high" ? 2048 : 1024);
+      keyLight.shadow.camera.near = 0.5;
+      keyLight.shadow.camera.far = 40;
+      keyLight.shadow.camera.left = -14;
+      keyLight.shadow.camera.right = 14;
+      keyLight.shadow.camera.top = 14;
+      keyLight.shadow.camera.bottom = -14;
+      keyLight.shadow.bias = -0.0002;
+      keyLight.shadow.normalBias = 0.02;
+      keyLight.shadow.radius = quality === "high" ? 3 : 2;
+      keyLight.shadow.camera.updateProjectionMatrix();
+
+      renderer.domElement.dataset.graphicsQuality = quality;
+      renderer.domElement.dataset.shadowMap = String(shadowsEnabled);
+      renderer.domElement.dataset.renderPixelRatio = String(pixelRatio);
+      graphicsQualitySelect.value = quality;
+      graphicsQualitySelect.closest<HTMLElement>(".quality-control")?.setAttribute("data-quality", quality);
+    }
+
+    const initialQuality: GraphicsQuality = "low";
+    applyGraphicsQuality(initialQuality);
+    graphicsQualitySelect.addEventListener("change", () => {
+      const selected = graphicsQualitySelect.value as GraphicsQuality;
+      applyGraphicsQuality(selected);
+      setSceneStatus(`Ready · ${selected} graphics · ${running ? "simulation running" : "simulation paused"}`);
+    });
 
     scene.add(new THREE.AmbientLight(0xffffff, 1.15));
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
     keyLight.position.set(5, 9, 6);
+    keyLight.castShadow = true;
     scene.add(keyLight);
+
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(20, 20),
+      new THREE.MeshStandardMaterial({
+        color: 0xe9edf4,
+        roughness: 1,
+        metalness: 0
+      })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.008;
+    ground.receiveShadow = true;
+    scene.add(ground);
 
     const grid = new THREE.GridHelper(20, 20, 0x9ba9bf, 0xcbd3df);
     grid.position.y = 0.002;
