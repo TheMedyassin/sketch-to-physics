@@ -8,11 +8,8 @@ async function runPhysicsSmokeTest(): Promise<void> {
 
   try {
     status.textContent = "Loading Jolt…";
-    console.info("[adapter-smoke] requesting world creation");
     world = await JoltPhysicsWorld.create();
-    console.info("[adapter-smoke] world created");
 
-    console.info("[adapter-smoke] creating static floor");
     world.createBody({
       shape: { type: "box", halfExtents: { x: 5, y: 0.25, z: 5 } },
       position: { x: 0, y: -0.25, z: 0 },
@@ -20,7 +17,6 @@ async function runPhysicsSmokeTest(): Promise<void> {
       friction: 0.75
     });
 
-    console.info("[adapter-smoke] creating sphere");
     const sphere = world.createBody({
       shape: { type: "sphere", radius: 0.25 },
       position: { x: -1.25, y: 2, z: 0 },
@@ -29,7 +25,6 @@ async function runPhysicsSmokeTest(): Promise<void> {
       allowSleeping: false
     });
 
-    console.info("[adapter-smoke] creating box");
     const box = world.createBody({
       shape: { type: "box", halfExtents: { x: 0.25, y: 0.25, z: 0.25 } },
       position: { x: 0, y: 3, z: 0 },
@@ -37,7 +32,6 @@ async function runPhysicsSmokeTest(): Promise<void> {
       restitution: 0
     });
 
-    console.info("[adapter-smoke] creating cylinder");
     const cylinder = world.createBody({
       shape: { type: "cylinder", halfHeight: 0.25, radius: 0.25 },
       position: { x: 1.25, y: 4, z: 0 },
@@ -45,26 +39,19 @@ async function runPhysicsSmokeTest(): Promise<void> {
       restitution: 0
     });
 
-    console.info("[adapter-smoke] all bodies created");
     status.textContent = "Simulating three shape types…";
     for (let step = 0; step < 240; step += 1) {
       world.step();
       if ((step + 1) % 30 === 0) {
-        console.info(`[adapter-smoke] completed physics step ${step + 1}/240`);
       }
     }
-    console.info("[adapter-smoke] simulation finished");
 
     status.textContent = "Reading sphere transform…";
-    console.info("[adapter-smoke] reading sphere transform");
     const sphereTransform = world.readTransform(sphere);
-    console.info("[adapter-smoke] sphere transform read");
     status.textContent = "Reading box transform…";
     const boxTransform = world.readTransform(box);
-    console.info("[adapter-smoke] box transform read");
     status.textContent = "Reading cylinder transform…";
     const cylinderTransform = world.readTransform(cylinder);
-    console.info("[adapter-smoke] cylinder transform read");
     const transforms = {
       sphere: sphereTransform,
       box: boxTransform,
@@ -82,9 +69,7 @@ async function runPhysicsSmokeTest(): Promise<void> {
     }
 
     status.textContent = "Removing one test body…";
-    console.info("[adapter-smoke] removing cylinder body");
     world.removeBody(cylinder);
-    console.info("[adapter-smoke] cylinder body removed");
     let removedBodyRejected = false;
     try {
       world.readTransform(cylinder);
@@ -110,9 +95,7 @@ async function runPhysicsSmokeTest(): Promise<void> {
     document.documentElement.dataset.testStatus = "fail";
     console.error("Jolt adapter smoke test failed:", error);
   } finally {
-    console.info("[adapter-smoke] disposing test world");
     world?.dispose();
-    console.info("[adapter-smoke] test world disposed");
   }
 }
 
