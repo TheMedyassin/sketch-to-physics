@@ -218,8 +218,8 @@ if (!WebGL.isWebGL2Available()) {
     const cameraTarget = new THREE.Vector3(0, 0.5, 0);
     camera.lookAt(cameraTarget);
 
-    // Low is the intentional default: no antialiasing, shadows, or
-    // device-pixel-ratio scaling beyond 1. Higher quality remains opt-in.
+    // Low is the intentional default: no antialiasing, shadows, or extra
+    // pixel density. Higher quality remains opt-in.
     const renderer = new THREE.WebGLRenderer({
       antialias: false,
       alpha: false,
@@ -274,6 +274,12 @@ if (!WebGL.isWebGL2Available()) {
       graphicsQualitySelect.closest<HTMLElement>(".quality-control")?.setAttribute("data-quality", quality);
     }
 
+    scene.add(new THREE.AmbientLight(0xffffff, 1.15));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
+    keyLight.position.set(5, 9, 6);
+    keyLight.castShadow = true;
+    scene.add(keyLight);
+
     const initialQuality: GraphicsQuality = "low";
     applyGraphicsQuality(initialQuality);
     graphicsQualitySelect.addEventListener("change", () => {
@@ -281,12 +287,6 @@ if (!WebGL.isWebGL2Available()) {
       applyGraphicsQuality(selected);
       setSceneStatus(`Ready · ${selected} graphics · ${running ? "simulation running" : "simulation paused"}`);
     });
-
-    scene.add(new THREE.AmbientLight(0xffffff, 1.15));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
-    keyLight.position.set(5, 9, 6);
-    keyLight.castShadow = true;
-    scene.add(keyLight);
 
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(20, 20),
