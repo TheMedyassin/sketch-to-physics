@@ -3,9 +3,18 @@ import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 
 const port = 4173;
-const server = spawn("npm", ["run", "preview", "--", "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
-  stdio: ["ignore", "pipe", "pipe"],
-  shell: process.platform === "win32"
+// Launch Vite directly so terminating this child also terminates the preview
+// server. Spawning through "npm run" can leave the Vite child orphaned.
+const server = spawn(process.execPath, [
+  "node_modules/vite/bin/vite.js",
+  "preview",
+  "--host",
+  "127.0.0.1",
+  "--port",
+  String(port),
+  "--strictPort"
+], {
+  stdio: ["ignore", "pipe", "pipe"]
 });
 
 let serverOutput = "";
@@ -88,6 +97,19 @@ try {
 } finally {
   // The connected Browser is only a client. Kill the BrowserServer to terminate
   // the Chromium process itself, rather than waiting on the client close handshake.
-  if (browserServer) await browserServer.kill();
-  if (server.exitCode === null) server.kill();
+  if (browserServer) {
+    console.log("[smoke] Stopping Chromium.");
+    await browserServer.kill();
+    console.log("[smoke] Chromium stopped.");
+  }
+
+  if (server.exitCode === null) {
+    console.log("[smoke] Stopping Vite preview.");
+    server.kill();
+    await Promise.race([
+      new Promise((resolve) => server.once("exit", resolve)),
+      delay(5000)
+    ]);
+  }
+  console.log("[smoke] Cleanup complete.");
 }
