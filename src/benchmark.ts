@@ -12,7 +12,7 @@ const logElement = document.querySelector<HTMLDivElement>("#log")!;
 
 const FIXED_DT = 1 / 60;
 const WARMUP_STEPS = 120;
-const SAMPLE_STEPS = 8;
+const SAMPLE_STEPS = 32;
 const MEASURED_SAMPLES = 30;
 let runNumber = 0;
 let rapierInitPromise: Promise<number> | null = null;
@@ -266,7 +266,7 @@ async function runRapier(count: number): Promise<Result> {
       const body = world.createRigidBody(
         RAPIER.RigidBodyDesc.dynamic()
           .setTranslation(position.x, position.y, position.z)
-          .setCanSleep(true)
+          .setCanSleep(false)
       );
 
       const collider = RAPIER.ColliderDesc.cuboid(0.29, 0.29, 0.29);
@@ -443,6 +443,7 @@ function addJoltBox(
   Jolt.destroy(bodyRotation);
   settings.mFriction = friction;
   settings.mRestitution = restitution;
+  settings.mAllowSleeping = allowSleeping;
 
   const body = runtime.bodyInterface.CreateBody(settings);
   Jolt.destroy(settings);
@@ -457,7 +458,8 @@ function addJoltDynamic(
   shapeIndex: number,
   sphereRadius = 0.29,
   friction = 0.65,
-  restitution = 0.08
+  restitution = 0.08,
+  allowSleeping = true
 ): any {
   const Jolt = runtime.api;
   let shape: any;
@@ -534,7 +536,7 @@ async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
   }
   const traceIndices = [...traceIndexSet].sort((a, b) => a - b);
   positions.forEach((position, index) => {
-    addJoltDynamic(runtime, position, 1, 0.29, 0.65, 0.02);
+    addJoltDynamic(runtime, position, 1, 0.29, 0.65, 0.02, false);
     if ((index + 1) % 25 === 0 || index === positions.length - 1) {
       console.info(`[jolt] created ${index + 1}/${positions.length} dynamic bodies`);
     }
