@@ -12,6 +12,30 @@ const WARMUP_STEPS = 60;
 const SAMPLE_STEPS = 8;
 const MEASURED_SAMPLES = 30;
 let runNumber = 0;
+let rapierInitPromise: Promise<number> | null = null;
+let joltModulePromise: Promise<{ api: any; initMs: number }> | null = null;
+
+function initialiseRapierModule(): Promise<number> {
+  if (!rapierInitPromise) {
+    rapierInitPromise = (async () => {
+      const started = performance.now();
+      await RAPIER.init();
+      return performance.now() - started;
+    })();
+  }
+  return rapierInitPromise;
+}
+
+function loadJoltModule(): Promise<{ api: any; initMs: number }> {
+  if (!joltModulePromise) {
+    joltModulePromise = (async () => {
+      const started = performance.now();
+      const api = await initJolt();
+      return { api, initMs: performance.now() - started };
+    })();
+  }
+  return joltModulePromise;
+}
 
 type Result = {
   engine: string;
@@ -166,13 +190,13 @@ type JoltRuntime = {
   bodies: any[];
   shapes: any[];
   initMs: number;
+  setupMs: number;
   assertHandler: any;
 };
 
 async function initialiseJolt(): Promise<JoltRuntime> {
-  const started = performance.now();
-  console.info("[jolt] loading WASM module");
-  const Jolt: any = await initJolt();
+  const { api: Jolt, initMs } = await loadJoltModule();
+  const setupStarted = performance.now();
   console.info("[jolt] WASM module ready");
   const settings = new Jolt.JoltSettings();
   // Use the single-threaded browser build: no SharedArrayBuffer or worker setup required.
@@ -224,7 +248,9 @@ async function initialiseJolt(): Promise<JoltRuntime> {
     bodyInterface: physics.GetPhysicsSystem().GetBodyInterface(),
     bodies: [],
     shapes: [],
-    initMs: performance.now() - started,
+    initMs,
+    // Count physics-system construction with scene build, not with module startup.
+    setupMs: performance.now() - setupStarted,
     // JoltInterface takes ownership of the three filter interfaces from JoltSettings.
     assertHandler: assertFailed
   };
@@ -336,7 +362,7 @@ async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
       console.info(`[jolt] created ${index + 1}/${positions.length} dynamic bodies`);
     }
   });
-  const buildMs = performance.now() - buildStart;
+  const buildMs = runtime.setupMs + performance.now() - buildStart;
 
   console.info("[jolt] beginning warm-up steps");
   for (let step = 0; step < WARMUP_STEPS; step += 1) runtime.physics.Step(FIXED_DT, 1);
@@ -373,11 +399,7 @@ async function runComparison(): Promise<void> {
   try {
     setProgress("Initialising both engines…");
     const [rapierInitMs, joltRuntime] = await Promise.all([
-      (async () => {
-        const start = performance.now();
-        await RAPIER.init();
-        return performance.now() - start;
-      })(),
+      initialiseRapierModule(),
       initialiseJolt()
     ]);
 
