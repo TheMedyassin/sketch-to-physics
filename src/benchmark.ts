@@ -1,0 +1,350 @@
+import RAPIER from "@dimforge/rapier3d-compat";
+import initJolt from "jolt-physics/wasm-compat";
+
+const runButton = document.querySelector<HTMLButtonElement>("#run")!;
+const countSelect = document.querySelector<HTMLSelectElement>("#body-count")!;
+const progress = document.querySelector<HTMLDivElement>("#progress")!;
+const resultsBody = document.querySelector<HTMLTableSectionElement>("#results")!;
+const logElement = document.querySelector<HTMLDivElement>("#log")!;
+
+const FIXED_DT = 1 / 60;
+const WARMUP_STEPS = 60;
+const MEASURED_STEPS = 240;
+let runNumber = 0;
+
+type Result = {
+  engine: string;
+  initMs: number;
+  buildMs: number;
+  p50Ms: number;
+  p95Ms: number;
+  meanMs: number;
+  escaped: number;
+};
+
+function log(message: string): void {
+  logElement.textContent += `\n${message}`;
+  logElement.scrollTop = logElement.scrollHeight;
+}
+
+function setProgress(message: string): void {
+  progress.textContent = message;
+}
+
+function percentile(values: number[], fraction: number): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const index = Math.min(sorted.length - 1, Math.ceil(sorted.length * fraction) - 1);
+  return sorted[Math.max(0, index)] ?? 0;
+}
+
+function makeResult(
+  engine: string,
+  initMs: number,
+  buildMs: number,
+  timings: number[],
+  escaped: number
+): Result {
+  const meanMs = timings.reduce((sum, value) => sum + value, 0) / Math.max(1, timings.length);
+  return {
+    engine,
+    initMs,
+    buildMs,
+    p50Ms: percentile(timings, 0.5),
+    p95Ms: percentile(timings, 0.95),
+    meanMs,
+    escaped
+  };
+}
+
+function renderResults(results: Result[]): void {
+  resultsBody.replaceChildren();
+  for (const result of results) {
+    const row = document.createElement("tr");
+    const values = [
+      result.engine,
+      result.initMs.toFixed(1),
+      result.buildMs.toFixed(1),
+      result.p50Ms.toFixed(3),
+      result.p95Ms.toFixed(3),
+      result.meanMs.toFixed(3),
+      String(result.escaped)
+    ];
+    for (const value of values) {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.append(cell);
+    }
+    resultsBody.append(row);
+  }
+}
+
+function makePositions(count: number): Array<{ x: number; y: number; z: number }> {
+  return Array.from({ length: count }, (_, index) => ({
+    x: ((index % 10) - 4.5) * 0.82,
+    y: 0.9 + Math.floor(index / 100) * 0.82,
+    z: ((Math.floor(index / 10) % 10) - 4.5) * 0.82
+  }));
+}
+
+async function runRapier(count: number): Promise<Result> {
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  world.timestep = FIXED_DT;
+  const bodies: RAPIER.RigidBody[] = [];
+  const buildStart = performance.now();
+
+  world.createCollider(
+    RAPIER.ColliderDesc.cuboid(12, 0.5, 12)
+      .setTranslation(0, -0.5, 0)
+      .setFriction(0.7)
+  );
+
+  const positions = makePositions(count);
+  positions.forEach((position, index) => {
+    const body = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(position.x, position.y, position.z)
+        .setCanSleep(true)
+    );
+
+    const shape = index % 3;
+    let collider: RAPIER.ColliderDesc;
+    if (shape === 0) {
+      collider = RAPIER.ColliderDesc.ball(0.29);
+    } else if (shape === 1) {
+      collider = RAPIER.ColliderDesc.cuboid(0.29, 0.29, 0.29);
+    } else {
+      collider = RAPIER.ColliderDesc.cylinder(0.32, 0.27);
+    }
+    world.createCollider(collider.setFriction(0.65).setRestitution(0.08), body);
+    bodies.push(body);
+  });
+
+  const buildMs = performance.now() - buildStart;
+  for (let step = 0; step < WARMUP_STEPS; step += 1) world.step();
+
+  const timings: number[] = [];
+  for (let step = 0; step < MEASURED_STEPS; step += 1) {
+    const start = performance.now();
+    world.step();
+    timings.push(performance.now() - start);
+  }
+
+  let escaped = 0;
+  for (const body of bodies) {
+    const y = body.translation().y;
+    if (!Number.isFinite(y) || y < -2) escaped += 1;
+  }
+
+  world.free();
+  return makeResult("Rapier", 0, buildMs, timings, escaped);
+}
+
+type JoltRuntime = {
+  api: any;
+  physics: any;
+  bodyInterface: any;
+  bodies: any[];
+  initMs: number;
+};
+
+async function initialiseJolt(): Promise<JoltRuntime> {
+  const started = performance.now();
+  const Jolt: any = await initJolt();
+  const settings = new Jolt.JoltSettings();
+  settings.mMaxWorkerThreads = 0;
+
+  const objectFilter = new Jolt.ObjectLayerPairFilterTable(2);
+  objectFilter.EnableCollision(0, 1);
+  objectFilter.EnableCollision(1, 1);
+
+  const broadStatic = new Jolt.BroadPhaseLayer(0);
+  const broadMoving = new Jolt.BroadPhaseLayer(1);
+  const broadPhaseInterface = new Jolt.BroadPhaseLayerInterfaceTable(2, 2);
+  broadPhaseInterface.MapObjectToBroadPhaseLayer(0, broadStatic);
+  broadPhaseInterface.MapObjectToBroadPhaseLayer(1, broadMoving);
+
+  settings.mObjectLayerPairFilter = objectFilter;
+  settings.mBroadPhaseLayerInterface = broadPhaseInterface;
+  settings.mObjectVsBroadPhaseLayerFilter = new Jolt.ObjectVsBroadPhaseLayerFilterTable(
+    settings.mBroadPhaseLayerInterface,
+    2,
+    settings.mObjectLayerPairFilter,
+    2
+  );
+
+  const physics = new Jolt.JoltInterface(settings);
+  Jolt.destroy(settings);
+
+  return {
+    api: Jolt,
+    physics,
+    bodyInterface: physics.GetPhysicsSystem().GetBodyInterface(),
+    bodies: [],
+    initMs: performance.now() - started
+  };
+}
+
+function addJoltBox(
+  runtime: JoltRuntime,
+  position: { x: number; y: number; z: number },
+  halfExtents: { x: number; y: number; z: number },
+  motionType: number,
+  layer: number,
+  friction = 0.65,
+  restitution = 0.08
+): void {
+  const Jolt = runtime.api;
+  const shape = new Jolt.BoxShape(
+    new Jolt.Vec3(halfExtents.x, halfExtents.y, halfExtents.z),
+    0.05,
+    null
+  );
+  const settings = new Jolt.BodyCreationSettings(
+    shape,
+    new Jolt.RVec3(position.x, position.y, position.z),
+    new Jolt.Quat(0, 0, 0, 1),
+    motionType,
+    layer
+  );
+  settings.mFriction = friction;
+  settings.mRestitution = restitution;
+  const body = runtime.bodyInterface.CreateBody(settings);
+  Jolt.destroy(settings);
+  Jolt.destroy(shape);
+  runtime.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_Activate);
+  runtime.bodies.push(body);
+}
+
+function addJoltDynamic(
+  runtime: JoltRuntime,
+  position: { x: number; y: number; z: number },
+  shapeIndex: number
+): void {
+  const Jolt = runtime.api;
+  let shape: any;
+  if (shapeIndex === 0) {
+    shape = new Jolt.SphereShape(0.29, null);
+  } else if (shapeIndex === 1) {
+    shape = new Jolt.BoxShape(new Jolt.Vec3(0.29, 0.29, 0.29), 0.05, null);
+  } else {
+    shape = new Jolt.CylinderShape(0.32, 0.27, 0.05, null);
+  }
+
+  const settings = new Jolt.BodyCreationSettings(
+    shape,
+    new Jolt.RVec3(position.x, position.y, position.z),
+    new Jolt.Quat(0, 0, 0, 1),
+    Jolt.EMotionType_Dynamic,
+    1
+  );
+  settings.mFriction = 0.65;
+  settings.mRestitution = 0.08;
+  const body = runtime.bodyInterface.CreateBody(settings);
+  Jolt.destroy(settings);
+  Jolt.destroy(shape);
+  runtime.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_Activate);
+  runtime.bodies.push(body);
+}
+
+function destroyJolt(runtime: JoltRuntime): void {
+  const Jolt = runtime.api;
+  for (const body of runtime.bodies) {
+    const id = body.GetID();
+    runtime.bodyInterface.RemoveBody(id);
+    runtime.bodyInterface.DestroyBody(id);
+    Jolt.destroy(body);
+  }
+  Jolt.destroy(runtime.physics);
+}
+
+async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
+  const buildStart = performance.now();
+  addJoltBox(runtime, { x: 0, y: -0.5, z: 0 }, { x: 12, y: 0.5, z: 12 }, runtime.api.EMotionType_Static, 0, 0.7, 0.08);
+
+  const positions = makePositions(count);
+  positions.forEach((position, index) => addJoltDynamic(runtime, position, index % 3));
+  const buildMs = performance.now() - buildStart;
+
+  for (let step = 0; step < WARMUP_STEPS; step += 1) runtime.physics.Step(FIXED_DT, 1);
+
+  const timings: number[] = [];
+  for (let step = 0; step < MEASURED_STEPS; step += 1) {
+    const start = performance.now();
+    runtime.physics.Step(FIXED_DT, 1);
+    timings.push(performance.now() - start);
+  }
+
+  let escaped = 0;
+  for (const body of runtime.bodies.slice(1)) {
+    const position = body.GetPosition();
+    const x = position.GetX();
+    const y = position.GetY();
+    const z = position.GetZ();
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || y < -2) escaped += 1;
+  }
+
+  return makeResult("Jolt", runtime.initMs, buildMs, timings, escaped);
+}
+
+async function runComparison(): Promise<void> {
+  runButton.disabled = true;
+  resultsBody.innerHTML = "<tr><td colspan=\"7\">Running…</td></tr>";
+  logElement.textContent = "Starting benchmark.";
+  const count = Number(countSelect.value);
+
+  try {
+    setProgress("Initialising both engines…");
+    const [rapierInitMs, joltRuntime] = await Promise.all([
+      (async () => {
+        const start = performance.now();
+        await RAPIER.init();
+        return performance.now() - start;
+      })(),
+      initialiseJolt()
+    ]);
+
+    const rapierFirst = runNumber % 2 === 0;
+    runNumber += 1;
+    const results: Result[] = [];
+    const rapierRun = async () => {
+      setProgress("Running Rapier simulation…");
+      log(`Rapier: building and stepping ${count} bodies.`);
+      const result = await runRapier(count);
+      result.initMs = rapierInitMs;
+      results.push(result);
+      log(`Rapier complete: p50 ${result.p50Ms.toFixed(3)} ms, p95 ${result.p95Ms.toFixed(3)} ms, escaped ${result.escaped}.`);
+    };
+    const joltRun = async () => {
+      setProgress("Running Jolt simulation…");
+      log(`Jolt: building and stepping ${count} bodies.`);
+      const result = await runJolt(count, joltRuntime);
+      results.push(result);
+      log(`Jolt complete: p50 ${result.p50Ms.toFixed(3)} ms, p95 ${result.p95Ms.toFixed(3)} ms, escaped ${result.escaped}.`);
+    };
+
+    if (rapierFirst) {
+      await rapierRun();
+      await joltRun();
+    } else {
+      await joltRun();
+      await rapierRun();
+    }
+
+    destroyJolt(joltRuntime);
+    renderResults(results);
+    setProgress("Comparison complete. Run it again to reverse engine order and check whether the result is consistent.");
+    log("Finished. Results are measured on this device and browser; repeat the run before drawing conclusions.");
+  } catch (error) {
+    console.error(error);
+    const detail = error instanceof Error ? error.message : String(error);
+    setProgress(`Benchmark failed: ${detail}`);
+    log(`ERROR: ${detail}`);
+    resultsBody.innerHTML = "<tr><td colspan=\"7\">Run failed. See the log above.</td></tr>";
+  } finally {
+    runButton.disabled = false;
+  }
+}
+
+runButton.addEventListener("click", () => {
+  void runComparison();
+});
