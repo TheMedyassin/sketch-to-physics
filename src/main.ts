@@ -255,7 +255,13 @@ if (!WebGL.isWebGL2Available()) {
       );
       renderer.shadowMap.enabled = shadowsEnabled;
       keyLight.castShadow = shadowsEnabled;
-      keyLight.shadow.mapSize.set(quality === "high" ? 2048 : 1024, quality === "high" ? 2048 : 1024);
+      if (keyLight.shadow.map) {
+        keyLight.shadow.map.dispose();
+        keyLight.shadow.map = null;
+      }
+      const shadowMapSize = quality === "high" ? 2048 : 1024;
+      keyLight.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+      keyLight.shadow.needsUpdate = true;
       keyLight.shadow.camera.near = 0.5;
       keyLight.shadow.camera.far = 40;
       keyLight.shadow.camera.left = -14;
@@ -269,6 +275,7 @@ if (!WebGL.isWebGL2Available()) {
 
       renderer.domElement.dataset.graphicsQuality = quality;
       renderer.domElement.dataset.shadowMap = String(shadowsEnabled);
+      renderer.domElement.dataset.shadowMapSize = String(shadowsEnabled ? shadowMapSize : 0);
       renderer.domElement.dataset.renderPixelRatio = String(pixelRatio);
       graphicsQualitySelect.value = quality;
       graphicsQualitySelect.closest<HTMLElement>(".quality-control")?.setAttribute("data-quality", quality);
