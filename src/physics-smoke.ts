@@ -49,7 +49,7 @@ async function runPhysicsSmokeTest(): Promise<void> {
     status.textContent = "Updating rigid-body scales…";
     world.setScale(sphere, { x: 1.25, y: 1.25, z: 1.25 });
     world.setScale(box, { x: 1.2, y: 0.9, z: 1.1 });
-    world.setScale(cylinder, { x: 1.4, y: 1.6, z: 1.4 });
+    world.setScale(cylinder, { x: 1.4, y: 1.2, z: 1.4 });
     world.step();
 
     status.textContent = "Reading sphere transform…";
