@@ -45,6 +45,7 @@ let previousFrameTime = 0;
 let animationFrame = 0;
 
 const visibleBodies: VisibleBody[] = [];
+let activeScene: THREE.Scene | null = null;
 
 function setEngineStatus(value: string): void {
   engineStatus.textContent = value;
@@ -110,7 +111,7 @@ function makeSpawnPosition(index: number): { x: number; y: number; z: number } {
 }
 
 function addShape(type: "box" | "sphere" | "cylinder"): void {
-  if (!physicsWorld) return;
+  if (!physicsWorld || !activeScene) return;
 
   // Changes to the scene always pause the simulation before editing.
   pauseSimulation();
@@ -149,7 +150,7 @@ function addShape(type: "box" | "sphere" | "cylinder"): void {
       friction: 0.68,
       restitution: 0.02
     });
-    scene.add(mesh);
+    activeScene.add(mesh);
     visibleBodies.push({ handle, mesh });
     updateBodyCount();
     updateToolbar();
@@ -162,12 +163,12 @@ function addShape(type: "box" | "sphere" | "cylinder"): void {
 }
 
 function clearScene(): void {
-  if (!physicsWorld) return;
+  if (!physicsWorld || !activeScene) return;
   pauseSimulation();
 
   for (const body of visibleBodies) {
     physicsWorld.removeBody(body.handle);
-    scene.remove(body.mesh);
+    activeScene.remove(body.mesh);
     body.mesh.geometry.dispose();
     const material = body.mesh.material;
     if (Array.isArray(material)) {
@@ -206,6 +207,7 @@ if (!WebGL.isWebGL2Available()) {
 } else {
   try {
     const scene = new THREE.Scene();
+    activeScene = scene;
     scene.background = new THREE.Color("#e9edf4");
 
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 250);
@@ -345,6 +347,7 @@ if (!WebGL.isWebGL2Available()) {
         }
       }
       visibleBodies.length = 0;
+      activeScene = null;
       renderer.dispose();
     }, { once: true });
   } catch (error) {
