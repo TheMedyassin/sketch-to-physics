@@ -65,6 +65,7 @@ export class JoltPhysicsWorld {
   private readonly bodies = new Map<PhysicsBodyHandle, any>();
   private readonly bodyShapes = new Map<PhysicsBodyHandle, any>();
   private readonly baseBodyShapes = new Map<PhysicsBodyHandle, any>();
+  private readonly bodyShapeOptions = new Map<PhysicsBodyHandle, PhysicsShape>();
   private nextHandle = 1;
   private disposed = false;
 
@@ -200,6 +201,7 @@ export class JoltPhysicsWorld {
     this.bodies.set(handle, body);
     this.bodyShapes.set(handle, shape);
     this.baseBodyShapes.set(handle, shape);
+    this.bodyShapeOptions.set(handle, options.shape);
     const activation = motionType === "static"
       ? this.Jolt.EActivation_DontActivate
       : this.Jolt.EActivation_Activate;
@@ -281,6 +283,15 @@ export class JoltPhysicsWorld {
       throw new RangeError("Body scale cannot exceed 5 on any axis.");
     }
 
+    const baseOptions = this.bodyShapeOptions.get(handle);
+    if (baseOptions?.type === "sphere"
+      && (Math.abs(scale.x - scale.y) > 0.001 || Math.abs(scale.x - scale.z) > 0.001)) {
+      throw new RangeError("Sphere bodies must be scaled uniformly.");
+    }
+    if (baseOptions?.type === "cylinder" && Math.abs(scale.x - scale.z) > 0.001) {
+      throw new RangeError("Cylinder bodies must keep the same scale on the X and Z axes.");
+    }
+
     const scaleVector = new this.Jolt.Vec3(scale.x, scale.y, scale.z);
     let scaledShape: any;
     try {
@@ -327,6 +338,7 @@ export class JoltPhysicsWorld {
     baseShape?.Release();
     this.bodyShapes.delete(handle);
     this.baseBodyShapes.delete(handle);
+    this.bodyShapeOptions.delete(handle);
   }
 
   dispose(): void {
@@ -345,6 +357,7 @@ export class JoltPhysicsWorld {
     this.bodyShapes.clear();
     for (const shape of this.baseBodyShapes.values()) shape.Release();
     this.baseBodyShapes.clear();
+    this.bodyShapeOptions.clear();
 
     this.Jolt.destroy(this.physics);
     this.Jolt.destroy(this.assertionHandler);
