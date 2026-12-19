@@ -152,11 +152,19 @@ async function initialiseJolt(): Promise<JoltRuntime> {
   const started = performance.now();
   const Jolt: any = await initJolt();
   const settings = new Jolt.JoltSettings();
-  settings.mMaxWorkerThreads = 0;
+  // Match Jolt's browser example: allow a small bounded worker pool.
+  settings.mMaxWorkerThreads = 3;
+
+  const assertFailed = new Jolt.AssertFailedHandlerJS();
+  assertFailed.OnAssertFailed = (expression: number, message: number, file: number, line: number) => {
+    console.error(
+      `Jolt assertion failed: (${Jolt.UTF8ToString(expression)}) ${Jolt.UTF8ToString(message)} at ${Jolt.UTF8ToString(file)}:${line}`
+    );
+  };
+  settings.mAssertFailedHandler = assertFailed;
 
   const objectFilter = new Jolt.ObjectLayerPairFilterTable(2);
   objectFilter.EnableCollision(0, 1);
-  objectFilter.EnableCollision(1, 0);
   objectFilter.EnableCollision(1, 1);
 
   const broadStatic = new Jolt.BroadPhaseLayer(0);
@@ -185,7 +193,7 @@ async function initialiseJolt(): Promise<JoltRuntime> {
     bodies: [],
     initMs: performance.now() - started,
     // Jolt stores these interfaces as native references; keep their wrappers alive until physics is destroyed.
-    ownedInterfaces: [objectFilter, broadStatic, broadMoving, broadPhaseInterface, objectVsBroadPhaseFilter]
+    ownedInterfaces: [objectFilter, broadStatic, broadMoving, broadPhaseInterface, objectVsBroadPhaseFilter, assertFailed]
   };
 }
 
