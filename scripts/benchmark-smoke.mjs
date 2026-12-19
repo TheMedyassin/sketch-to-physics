@@ -3,6 +3,14 @@ import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 
 const port = 4173;
+
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0
+    ? (sorted[middle - 1] + sorted[middle]) / 2
+    : sorted[middle];
+}
 // Launch Vite directly so terminating this child also terminates the preview
 // server. Spawning through "npm run" can leave the Vite child orphaned.
 const server = spawn(process.execPath, [
@@ -62,7 +70,9 @@ try {
   stage = "loading benchmark page";
   await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/benchmark.html`, { waitUntil: "networkidle" });
   console.log("[smoke] Benchmark page loaded.");
-  const bodyCounts = ["100", "250", "500"];
+  // Two runs per size, in opposite engine orders, for a balanced comparison.
+  const bodyCounts = ["100", "250", "500", "1000", "1000", "500", "250", "100"];
+  const measurements = [];
   for (const bodyCount of bodyCounts) {
     stage = `running the ${bodyCount}-body physics comparison`;
     console.log(`[smoke] Starting ${bodyCount}-body comparison.`);
@@ -96,6 +106,17 @@ try {
       throw new Error(`Bodies escaped the test floor at ${bodyCount} bodies: ${JSON.stringify(escaped)}`);
     }
     console.log(`[smoke] ${bodyCount}-body results: ${JSON.stringify(rows)}`);
+    for (const row of rows) {
+      measurements.push({
+        bodyCount,
+        engine: row[0],
+        initMs: Number(row[1]),
+        buildMs: Number(row[2]),
+        p50Ms: Number(row[3]),
+        p95Ms: Number(row[4]),
+        meanMs: Number(row[5])
+      });
+    }
 
     const ccdRows = await page.locator("#ccd-results tr").evaluateAll((elements) =>
       elements.map((row) => Array.from(row.children, (cell) => cell.textContent?.trim() ?? ""))
@@ -126,8 +147,25 @@ try {
     throw new Error(`Browser reported errors:\n${pageErrors.join("\n")}`);
   }
 
-  console.log("Benchmark browser smoke test passed for 100, 250, and 500 bodies.");
-  console.log("Both engines completed all three contact-stack workloads, passed the CCD wall test, travelled down the inclined ramp, and were carried by the moving platform.");
+  for (const bodyCount of ["100", "250", "500", "1000"]) {
+    for (const engine of ["Rapier", "Jolt"]) {
+      const samples = measurements.filter((sample) => sample.bodyCount === bodyCount && sample.engine === engine);
+      if (samples.length !== 2) {
+        throw new Error(`Expected two balanced-order samples for ${engine} at ${bodyCount} bodies; found ${samples.length}.`);
+      }
+      console.log(`[smoke] Aggregate ${bodyCount}-body ${engine}: ${JSON.stringify({
+        runs: samples.length,
+        medianWasmInitMs: Number(median(samples.map((sample) => sample.initMs)).toFixed(2)),
+        medianWorldBuildMs: Number(median(samples.map((sample) => sample.buildMs)).toFixed(3)),
+        medianP50StepMs: Number(median(samples.map((sample) => sample.p50Ms)).toFixed(3)),
+        medianP95StepMs: Number(median(samples.map((sample) => sample.p95Ms)).toFixed(3)),
+        medianMeanStepMs: Number(median(samples.map((sample) => sample.meanMs)).toFixed(3))
+      })}`);
+    }
+  }
+
+  console.log("Benchmark browser smoke test passed for 100, 250, 500, and 1000 bodies in two balanced-order runs each.");
+  console.log("Both engines completed all contact-stack workloads, passed CCD, ramp, and moving-platform checks.");
 } finally {
   // The connected Browser is only a client. Kill the BrowserServer to terminate
   // the Chromium process itself, rather than waiting on the client close handshake.
