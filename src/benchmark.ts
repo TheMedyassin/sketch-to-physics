@@ -196,6 +196,10 @@ async function runRapier(count: number): Promise<Result> {
   const buildStart = performance.now();
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = FIXED_DT;
+  // Rapier documents 8–12 iterations as a useful range for demanding stacks.
+  // Use the upper end here and two internal PGS passes to reduce stack drift.
+  world.integrationParameters.numSolverIterations = 12;
+  world.integrationParameters.numInternalPgsIterations = 2;
   const bodies: RAPIER.RigidBody[] = [];
 
   try {
