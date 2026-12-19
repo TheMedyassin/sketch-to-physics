@@ -358,7 +358,7 @@ async function initialiseJolt(): Promise<JoltRuntime> {
   const settings = new Jolt.JoltSettings();
   // Use the single-threaded browser build: no SharedArrayBuffer or worker setup required.
   settings.mMaxWorkerThreads = 0;
-  // Capacity for the largest benchmark case (500 bodies) without Jolt's much larger defaults.
+  // Capacity for the largest benchmark case (1,000 bodies) without Jolt's much larger defaults.
   settings.mMaxBodies = 4096;
   settings.mMaxBodyPairs = 32768;
   settings.mMaxContactConstraints = 8192;
@@ -587,7 +587,7 @@ async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
     if (isEscapedPosition(x, y, z)) {
       escapedDetails.push({
         index,
-        shape: ["sphere", "box", "cylinder"][index % 3]!,
+        shape: "box",
         initialX: positions[index]!.x,
         initialY: positions[index]!.y,
         initialZ: positions[index]!.z,
