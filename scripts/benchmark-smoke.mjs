@@ -217,6 +217,53 @@ try {
     throw new Error(`Workspace should start empty and paused. Received: ${initialState}; ${initialCount}`);
   }
 
+  const graphicsQuality = page.locator("#graphics-quality");
+  const graphicsCanvas = page.locator("#viewport canvas");
+  const initialQuality = await graphicsQuality.inputValue();
+  const initialCanvasQuality = await graphicsCanvas.evaluate((canvas) => ({
+    quality: canvas.dataset.graphicsQuality,
+    shadows: canvas.dataset.shadowMap,
+    shadowMapSize: canvas.dataset.shadowMapSize,
+    pixelRatio: canvas.dataset.renderPixelRatio
+  }));
+  if (initialQuality !== "low"
+    || initialCanvasQuality.quality !== "low"
+    || initialCanvasQuality.shadows !== "false"
+    || initialCanvasQuality.pixelRatio !== "1") {
+    throw new Error(`Workspace must always start in Low graphics mode. Received: ${JSON.stringify({ initialQuality, initialCanvasQuality })}`);
+  }
+
+  await graphicsQuality.selectOption("medium");
+  const mediumQuality = await graphicsCanvas.evaluate((canvas) => ({
+    quality: canvas.dataset.graphicsQuality,
+    shadows: canvas.dataset.shadowMap,
+    shadowMapSize: canvas.dataset.shadowMapSize
+  }));
+  if (mediumQuality.quality !== "medium" || mediumQuality.shadows !== "true" || mediumQuality.shadowMapSize !== "1024") {
+    throw new Error(`Medium graphics did not apply its rendering profile: ${JSON.stringify(mediumQuality)}`);
+  }
+
+  await graphicsQuality.selectOption("high");
+  const highQuality = await graphicsCanvas.evaluate((canvas) => ({
+    quality: canvas.dataset.graphicsQuality,
+    shadows: canvas.dataset.shadowMap,
+    shadowMapSize: canvas.dataset.shadowMapSize
+  }));
+  if (highQuality.quality !== "high" || highQuality.shadows !== "true" || highQuality.shadowMapSize !== "2048") {
+    throw new Error(`High graphics did not apply its rendering profile: ${JSON.stringify(highQuality)}`);
+  }
+
+  await graphicsQuality.selectOption("low");
+  const restoredQuality = await graphicsCanvas.evaluate((canvas) => ({
+    quality: canvas.dataset.graphicsQuality,
+    shadows: canvas.dataset.shadowMap,
+    pixelRatio: canvas.dataset.renderPixelRatio
+  }));
+  if (restoredQuality.quality !== "low" || restoredQuality.shadows !== "false" || restoredQuality.pixelRatio !== "1") {
+    throw new Error(`Low graphics could not be restored: ${JSON.stringify(restoredQuality)}`);
+  }
+  console.log("[smoke] Graphics quality passed: Low is the startup default; Medium and High apply only after selection; Low restores cleanly.");
+
   const viewportCanvas = page.locator("#viewport canvas");
   const canvasBounds = await viewportCanvas.boundingBox();
   if (!canvasBounds) throw new Error("The workspace canvas has no visible bounds.");
