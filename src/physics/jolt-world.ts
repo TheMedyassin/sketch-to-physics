@@ -213,8 +213,11 @@ export class JoltPhysicsWorld {
     const body = this.bodies.get(handle);
     if (!body) throw new Error(`Unknown physics body handle: ${handle}`);
 
+    console.info("[jolt-adapter] reading body position");
     const position = body.GetPosition();
+    console.info("[jolt-adapter] reading body rotation");
     const rotation = body.GetRotation();
+    console.info("[jolt-adapter] transform wrappers acquired");
     try {
       return {
         position: {
@@ -230,8 +233,10 @@ export class JoltPhysicsWorld {
         }
       };
     } finally {
+      console.info("[jolt-adapter] releasing transform wrappers");
       this.Jolt.destroy(position);
       this.Jolt.destroy(rotation);
+      console.info("[jolt-adapter] transform wrappers released");
     }
   }
 
@@ -249,9 +254,12 @@ export class JoltPhysicsWorld {
     if (!body) return;
 
     const id = body.GetID();
+    console.info("[jolt-adapter] removing body");
     this.bodyInterface.RemoveBody(id);
+    console.info("[jolt-adapter] destroying body");
     this.bodyInterface.DestroyBody(id);
     this.bodies.delete(handle);
+    console.info("[jolt-adapter] body removed");
   }
 
   dispose(): void {
@@ -264,13 +272,17 @@ export class JoltPhysicsWorld {
     }
     this.bodies.clear();
 
+    console.info("[jolt-adapter] bodies destroyed; releasing shapes");
     // Shapes retain their own references until every dependent body has
     // been removed and destroyed.
     for (const shape of this.shapes) shape.Release();
     this.shapes.length = 0;
 
+    console.info("[jolt-adapter] destroying physics interface");
     this.Jolt.destroy(this.physics);
+    console.info("[jolt-adapter] destroying assertion handler");
     this.Jolt.destroy(this.assertionHandler);
+    console.info("[jolt-adapter] world disposed");
     this.disposed = true;
   }
 
