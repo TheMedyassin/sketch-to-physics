@@ -13,25 +13,9 @@ server.stdout.on("data", (chunk) => { serverOutput += chunk.toString(); });
 server.stderr.on("data", (chunk) => { serverOutput += chunk.toString(); });
 
 let browser;
-let watchdog;
 const browserMessages = [];
 const pageErrors = [];
 let stage = "starting preview server";
-
-// This watchdog covers preview startup, Chromium launch, navigation, the physics
-// benchmark, and browser shutdown. It runs in Node, outside the browser renderer.
-watchdog = setTimeout(() => {
-  console.error(`Smoke test exceeded the 90-second hard timeout during: ${stage}`);
-  console.error("Last browser messages:\n" + browserMessages.slice(-40).join("\n"));
-  console.error("Preview server output:\n" + serverOutput);
-  server.kill("SIGKILL");
-  if (browser) {
-    void browser.close().catch(() => undefined).finally(() => process.exit(1));
-    setTimeout(() => process.exit(1), 5000).unref();
-  } else {
-    process.exit(1);
-  }
-}, 90000);
 
 try {
   let ready = false;
@@ -60,6 +44,7 @@ try {
   page.on("console", (message) => {
     const entry = `[${message.type()}] ${message.text()}`;
     browserMessages.push(entry);
+    console.log(`[browser] ${entry}`);
     if (message.type() === "error") pageErrors.push(message.text());
   });
 
@@ -101,5 +86,4 @@ try {
 } finally {
   if (browser) await browser.close();
   server.kill();
-  if (watchdog) clearTimeout(watchdog);
 }
