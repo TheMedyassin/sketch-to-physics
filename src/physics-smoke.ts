@@ -8,8 +8,11 @@ async function runPhysicsSmokeTest(): Promise<void> {
 
   try {
     status.textContent = "Loading Jolt…";
+    console.info("[adapter-smoke] requesting world creation");
     world = await JoltPhysicsWorld.create();
+    console.info("[adapter-smoke] world created");
 
+    console.info("[adapter-smoke] creating static floor");
     world.createBody({
       shape: { type: "box", halfExtents: { x: 5, y: 0.25, z: 5 } },
       position: { x: 0, y: -0.25, z: 0 },
@@ -17,6 +20,7 @@ async function runPhysicsSmokeTest(): Promise<void> {
       friction: 0.75
     });
 
+    console.info("[adapter-smoke] creating sphere");
     const sphere = world.createBody({
       shape: { type: "sphere", radius: 0.25 },
       position: { x: -1.25, y: 2, z: 0 },
@@ -25,6 +29,7 @@ async function runPhysicsSmokeTest(): Promise<void> {
       allowSleeping: false
     });
 
+    console.info("[adapter-smoke] creating box");
     const box = world.createBody({
       shape: { type: "box", halfExtents: { x: 0.25, y: 0.25, z: 0.25 } },
       position: { x: 0, y: 3, z: 0 },
@@ -32,6 +37,7 @@ async function runPhysicsSmokeTest(): Promise<void> {
       restitution: 0
     });
 
+    console.info("[adapter-smoke] creating cylinder");
     const cylinder = world.createBody({
       shape: { type: "cylinder", halfHeight: 0.25, radius: 0.25 },
       position: { x: 1.25, y: 4, z: 0 },
@@ -39,8 +45,10 @@ async function runPhysicsSmokeTest(): Promise<void> {
       restitution: 0
     });
 
+    console.info("[adapter-smoke] all bodies created");
     status.textContent = "Simulating three shape types…";
     for (let step = 0; step < 240; step += 1) world.step();
+    console.info("[adapter-smoke] simulation finished");
 
     const transforms = {
       sphere: world.readTransform(sphere),
