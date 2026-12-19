@@ -144,7 +144,6 @@ type JoltRuntime = {
   physics: any;
   bodyInterface: any;
   bodies: any[];
-  shapes: any[];
   initMs: number;
   assertHandler: any;
 };
@@ -195,7 +194,6 @@ async function initialiseJolt(): Promise<JoltRuntime> {
     physics,
     bodyInterface: physics.GetPhysicsSystem().GetBodyInterface(),
     bodies: [],
-    shapes: [],
     initMs: performance.now() - started,
     // JoltInterface takes ownership of the three filter interfaces from JoltSettings.
     assertHandler: assertFailed
@@ -215,6 +213,7 @@ function addJoltBox(
   const extentVector = new Jolt.Vec3(halfExtents.x, halfExtents.y, halfExtents.z);
   const shape = new Jolt.BoxShape(extentVector, 0.05, null);
   Jolt.destroy(extentVector);
+  shape.AddRef();
 
   const bodyPosition = new Jolt.RVec3(position.x, position.y, position.z);
   const bodyRotation = new Jolt.Quat(0, 0, 0, 1);
@@ -225,17 +224,17 @@ function addJoltBox(
     motionType,
     layer
   );
+  // BodyCreationSettings now holds its own reference to the shape.
+  shape.Release();
   Jolt.destroy(bodyPosition);
   Jolt.destroy(bodyRotation);
   settings.mFriction = friction;
   settings.mRestitution = restitution;
 
-  // Keep the directly constructed shape alive until its body has been destroyed.
   const body = runtime.bodyInterface.CreateBody(settings);
   Jolt.destroy(settings);
   runtime.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_Activate);
   runtime.bodies.push(body);
-  runtime.shapes.push(shape);
 }
 
 function addJoltDynamic(
@@ -254,6 +253,7 @@ function addJoltDynamic(
   } else {
     shape = new Jolt.CylinderShape(0.32, 0.27, 0.05, null);
   }
+  shape.AddRef();
 
   const bodyPosition = new Jolt.RVec3(position.x, position.y, position.z);
   const bodyRotation = new Jolt.Quat(0, 0, 0, 1);
@@ -264,6 +264,8 @@ function addJoltDynamic(
     Jolt.EMotionType_Dynamic,
     1
   );
+  // BodyCreationSettings now holds its own reference to the shape.
+  shape.Release();
   Jolt.destroy(bodyPosition);
   Jolt.destroy(bodyRotation);
   settings.mFriction = 0.65;
@@ -274,7 +276,6 @@ function addJoltDynamic(
   Jolt.destroy(settings);
   runtime.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_Activate);
   runtime.bodies.push(body);
-  runtime.shapes.push(shape);
 }
 
 function destroyJolt(runtime: JoltRuntime): void {
@@ -286,10 +287,6 @@ function destroyJolt(runtime: JoltRuntime): void {
     runtime.bodyInterface.DestroyBody(id);
   }
   runtime.bodies.length = 0;
-
-  // Shapes were created directly (not through ShapeResult); release their creator references after all bodies are gone.
-  for (const shape of runtime.shapes) shape.Release();
-  runtime.shapes.length = 0;
 
   Jolt.destroy(runtime.physics);
   Jolt.destroy(runtime.assertHandler);
