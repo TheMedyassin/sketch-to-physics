@@ -75,9 +75,7 @@ export class JoltPhysicsWorld {
   }
 
   static async create(): Promise<JoltPhysicsWorld> {
-    console.info("[jolt-adapter] loading WASM module");
     const Jolt = await initJolt();
-    console.info("[jolt-adapter] WASM module ready");
     const settings = new Jolt.JoltSettings();
 
     // The editor currently uses a single-threaded WASM build. This avoids a
@@ -87,7 +85,6 @@ export class JoltPhysicsWorld {
     settings.mMaxBodies = MAX_BODY_COUNT;
     settings.mMaxBodyPairs = MAX_BODY_PAIRS;
     settings.mMaxContactConstraints = MAX_CONTACT_CONSTRAINTS;
-    console.info("[jolt-adapter] settings created");
 
     const assertionHandler = new Jolt.AssertFailedHandlerJS();
     assertionHandler.OnAssertFailed = (
@@ -123,12 +120,9 @@ export class JoltPhysicsWorld {
       2
     );
     settings.mObjectVsBroadPhaseLayerFilter = objectVsBroadPhaseFilter;
-    console.info("[jolt-adapter] collision filters configured");
 
     try {
-      console.info("[jolt-adapter] constructing physics interface");
       const physics = new Jolt.JoltInterface(settings);
-      console.info("[jolt-adapter] physics interface ready");
       Jolt.destroy(settings);
       return new JoltPhysicsWorld(Jolt, physics, assertionHandler);
     } catch (error) {
@@ -147,9 +141,7 @@ export class JoltPhysicsWorld {
       throw new TypeError("Body rotation must contain finite x, y, z, and w values.");
     }
 
-    console.info("[jolt-adapter] creating body shape");
     const shape = this.createShape(options.shape);
-    console.info("[jolt-adapter] body shape ready");
     const motionType = options.motionType ?? "dynamic";
     const joltMotionType = motionType === "static"
       ? this.Jolt.EMotionType_Static
@@ -184,9 +176,7 @@ export class JoltPhysicsWorld {
       settings.mRestitution = options.restitution ?? 0.05;
       settings.mAllowSleeping = options.allowSleeping ?? true;
 
-      console.info("[jolt-adapter] calling CreateBody");
       body = this.bodyInterface.CreateBody(settings);
-      console.info("[jolt-adapter] CreateBody returned");
     } finally {
       this.Jolt.destroy(bodyPosition);
       this.Jolt.destroy(bodyRotation);
@@ -202,9 +192,7 @@ export class JoltPhysicsWorld {
     const activation = motionType === "static"
       ? this.Jolt.EActivation_DontActivate
       : this.Jolt.EActivation_Activate;
-    console.info("[jolt-adapter] adding body to world");
     this.bodyInterface.AddBody(body.GetID(), activation);
-    console.info("[jolt-adapter] body added");
     return handle;
   }
 
@@ -213,31 +201,24 @@ export class JoltPhysicsWorld {
     const body = this.bodies.get(handle);
     if (!body) throw new Error(`Unknown physics body handle: ${handle}`);
 
-    console.info("[jolt-adapter] reading body position");
-    const position = body.GetPosition();
-    console.info("[jolt-adapter] reading body rotation");
-    const rotation = body.GetRotation();
-    console.info("[jolt-adapter] transform wrappers acquired");
-    try {
-      return {
-        position: {
-          x: position.GetX(),
-          y: position.GetY(),
-          z: position.GetZ()
-        },
-        rotation: {
-          x: rotation.GetX(),
-          y: rotation.GetY(),
-          z: rotation.GetZ(),
-          w: rotation.GetW()
-        }
-      };
-    } finally {
-      console.info("[jolt-adapter] releasing transform wrappers");
-      this.Jolt.destroy(position);
-      this.Jolt.destroy(rotation);
-      console.info("[jolt-adapter] transform wrappers released");
-    }
+    // Body getters expose borrowed views into Jolt's WASM memory. Copy the
+    // components immediately; do not destroy these views or keep them across
+    // another Body getter call.
+    const positionView = body.GetPosition();
+    const position = {
+      x: positionView.GetX(),
+      y: positionView.GetY(),
+      z: positionView.GetZ()
+    };
+    const rotationView = body.GetRotation();
+    const rotation = {
+      x: rotationView.GetX(),
+      y: rotationView.GetY(),
+      z: rotationView.GetZ(),
+      w: rotationView.GetW()
+    };
+
+    return { position, rotation };
   }
 
   step(fixedDeltaSeconds = DEFAULT_FIXED_STEP): void {
@@ -254,12 +235,9 @@ export class JoltPhysicsWorld {
     if (!body) return;
 
     const id = body.GetID();
-    console.info("[jolt-adapter] removing body");
     this.bodyInterface.RemoveBody(id);
-    console.info("[jolt-adapter] destroying body");
     this.bodyInterface.DestroyBody(id);
     this.bodies.delete(handle);
-    console.info("[jolt-adapter] body removed");
   }
 
   dispose(): void {
@@ -272,17 +250,13 @@ export class JoltPhysicsWorld {
     }
     this.bodies.clear();
 
-    console.info("[jolt-adapter] bodies destroyed; releasing shapes");
     // Shapes retain their own references until every dependent body has
     // been removed and destroyed.
     for (const shape of this.shapes) shape.Release();
     this.shapes.length = 0;
 
-    console.info("[jolt-adapter] destroying physics interface");
     this.Jolt.destroy(this.physics);
-    console.info("[jolt-adapter] destroying assertion handler");
     this.Jolt.destroy(this.assertionHandler);
-    console.info("[jolt-adapter] world disposed");
     this.disposed = true;
   }
 
