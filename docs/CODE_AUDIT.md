@@ -25,7 +25,7 @@ This note records the code-quality pass for the current editor foundation.
 
 ## Verification
 
-The browser workflow checks the Jolt adapter, repeated Rapier/Jolt contact-stack comparisons at 100, 250, 500 and 1,000 bodies, CCD, ramp response, moving-platform carry, graphics presets, camera navigation and the current editor place/select/tool-mode/delete/run/pause/clear flow.
+The browser workflow is the release gate. It checks the Jolt adapter, repeated Rapier/Jolt contact-stack comparisons at 100, 250, 500 and 1,000 bodies, CCD, ramp response, moving-platform carry, graphics presets, camera navigation and the current editor place/select/tool-mode/delete/run/pause/clear flow.
 
 The adapter's transform and scale methods are covered directly. Dragging each visible gizmo axis still benefits from hands-on testing across different browsers and input devices.
 
