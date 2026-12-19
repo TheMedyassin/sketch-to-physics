@@ -1,0 +1,62 @@
+import { spawn } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
+import { chromium } from "playwright";
+
+const port = 4173;
+const server = spawn("npm", ["run", "preview", "--", "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
+  stdio: ["ignore", "pipe", "pipe"],
+  shell: process.platform === "win32"
+});
+
+let serverOutput = "";
+server.stdout.on("data", (chunk) => { serverOutput += chunk.toString(); });
+server.stderr.on("data", (chunk) => { serverOutput += chunk.toString(); });
+
+let browser;
+try {
+  let ready = false;
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    if (server.exitCode !== null) throw new Error(`Preview server exited early.\n${serverOutput}`);
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/sketch-to-physics/benchmark.html`);
+      if (response.ok) {
+        ready = true;
+        break;
+      }
+    } catch {
+      // The preview server is still starting.
+    }
+    await delay(500);
+  }
+  if (!ready) throw new Error(`Preview server did not become ready.\n${serverOutput}`);
+
+  browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") pageErrors.push(message.text());
+  });
+
+  await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/benchmark.html`, { waitUntil: "networkidle" });
+  await page.locator("#body-count").selectOption("100");
+  await page.locator("#run").click();
+  await page.waitForFunction(
+    () => document.querySelector("#progress")?.textContent?.includes("Comparison complete"),
+    { timeout: 120000 }
+  );
+
+  const engines = await page.locator("#results tr td:first-child").allTextContents();
+  if (engines.length !== 2 || !engines.includes("Rapier") || !engines.includes("Jolt")) {
+    throw new Error(`Expected Rapier and Jolt result rows, received: ${engines.join(", ")}`);
+  }
+  if (pageErrors.length > 0) {
+    throw new Error(`Browser reported errors:\n${pageErrors.join("\n")}`);
+  }
+
+  console.log("Benchmark browser smoke test passed.");
+  console.log("Both engines initialised and completed a 100-body simulation.");
+} finally {
+  if (browser) await browser.close();
+  server.kill();
+}
