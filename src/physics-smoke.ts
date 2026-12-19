@@ -1,11 +1,15 @@
 import { JoltPhysicsWorld } from "./physics/jolt-world";
 
-const status = document.querySelector<HTMLDivElement>("#status");
-const output = document.querySelector<HTMLPreElement>("#results");
-
-if (!status || !output) {
-  throw new Error("The physics smoke-test page is missing its status or results element.");
+function getRequiredElement<T extends HTMLElement>(selector: string): T {
+  const element = document.querySelector<T>(selector);
+  if (!element) {
+    throw new Error(`The physics smoke-test page is missing "${selector}".`);
+  }
+  return element;
 }
+
+const status = getRequiredElement<HTMLDivElement>("#status");
+const output = getRequiredElement<HTMLPreElement>("#results");
 
 // Exercise Jolt adapter behavior independently of the editor and its renderer.
 async function runPhysicsSmokeTest(): Promise<void> {
