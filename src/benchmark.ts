@@ -196,7 +196,7 @@ async function initialiseJolt(): Promise<JoltRuntime> {
     bodies: [],
     initMs: performance.now() - started,
     // JoltInterface takes ownership of the three filter interfaces from JoltSettings.
-    assertHandler
+    assertHandler: assertFailed
   };
 }
 
