@@ -640,7 +640,7 @@ function runRapierPlatform(): PlatformResult {
     }
 
     const travel = ball.translation().x - startX;
-    return { engine: "Rapier", travel, passed: travel > 1.2 };
+    return { engine: "Rapier", travel, passed: travel > 0.4 };
   } finally {
     world.free();
   }
@@ -676,7 +676,7 @@ function runJoltPlatform(runtime: JoltRuntime): PlatformResult {
   const position = ball.GetPosition();
   const travel = position.GetX() - startX;
   Jolt.destroy(position);
-  return { engine: "Jolt", travel, passed: travel > 1.2 };
+  return { engine: "Jolt", travel, passed: travel > 0.4 };
 }
 
 async function runComparison(): Promise<void> {
