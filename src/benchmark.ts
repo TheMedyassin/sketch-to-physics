@@ -53,6 +53,14 @@ type EscapeDetail = {
   z: number;
   speed: number;
   trace: EscapeTracePoint[];
+  supportColumn: Array<{
+    index: number;
+    shape: string;
+    initialX: number;
+    initialY: number;
+    initialZ: number;
+    trace: EscapeTracePoint[];
+  }>;
 };
 
 type Result = {
@@ -241,9 +249,19 @@ async function runRapier(count: number): Promise<Result> {
 
     const positions = makePositions(count);
     const edgeExtent = Math.max(...positions.flatMap((position) => [Math.abs(position.x), Math.abs(position.z)]));
-    const traceIndices = positions.flatMap((position, index) =>
+    const columns = Math.ceil(Math.sqrt(count / 4));
+    const layerSize = columns * columns;
+    const edgeBodies = positions.flatMap((position, index) =>
       Math.abs(position.x) >= edgeExtent - 0.001 || Math.abs(position.z) >= edgeExtent - 0.001 ? [index] : []
     );
+    const traceIndexSet = new Set<number>();
+    for (const edgeIndex of edgeBodies) {
+      const slot = edgeIndex % layerSize;
+      for (let layer = 0; layer * layerSize + slot < count; layer += 1) {
+        traceIndexSet.add(layer * layerSize + slot);
+      }
+    }
+    const traceIndices = [...traceIndexSet].sort((a, b) => a - b);
     positions.forEach((position, index) => {
       const body = world.createRigidBody(
         RAPIER.RigidBodyDesc.dynamic()
@@ -306,7 +324,20 @@ async function runRapier(count: number): Promise<Result> {
           y: position.y,
           z: position.z,
           speed: Math.hypot(velocity.x, velocity.y, velocity.z),
-          trace: traceByBody.get(index) ?? []
+          trace: traceByBody.get(index) ?? [],
+          supportColumn: Array.from(
+            { length: Math.ceil(count / layerSize) },
+            (_, layer) => layer * layerSize + (index % layerSize)
+          )
+            .filter((columnIndex) => columnIndex < count)
+            .map((columnIndex) => ({
+              index: columnIndex,
+              shape: ["sphere", "box", "cylinder"][columnIndex % 3]!,
+              initialX: positions[columnIndex]!.x,
+              initialY: positions[columnIndex]!.y,
+              initialZ: positions[columnIndex]!.z,
+              trace: traceByBody.get(columnIndex) ?? []
+            }))
         });
       }
     });
@@ -497,9 +528,19 @@ async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
 
   const positions = makePositions(count);
   const edgeExtent = Math.max(...positions.flatMap((position) => [Math.abs(position.x), Math.abs(position.z)]));
-  const traceIndices = positions.flatMap((position, index) =>
+  const columns = Math.ceil(Math.sqrt(count / 4));
+  const layerSize = columns * columns;
+  const edgeBodies = positions.flatMap((position, index) =>
     Math.abs(position.x) >= edgeExtent - 0.001 || Math.abs(position.z) >= edgeExtent - 0.001 ? [index] : []
   );
+  const traceIndexSet = new Set<number>();
+  for (const edgeIndex of edgeBodies) {
+    const slot = edgeIndex % layerSize;
+    for (let layer = 0; layer * layerSize + slot < count; layer += 1) {
+      traceIndexSet.add(layer * layerSize + slot);
+    }
+  }
+  const traceIndices = [...traceIndexSet].sort((a, b) => a - b);
   positions.forEach((position, index) => {
     addJoltDynamic(runtime, position, index % 3);
     if ((index + 1) % 25 === 0 || index === positions.length - 1) {
@@ -562,7 +603,20 @@ async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
         y,
         z,
         speed: Math.hypot(vx, vy, vz),
-        trace: traceByBody.get(index) ?? []
+        trace: traceByBody.get(index) ?? [],
+        supportColumn: Array.from(
+          { length: Math.ceil(count / layerSize) },
+          (_, layer) => layer * layerSize + (index % layerSize)
+        )
+          .filter((columnIndex) => columnIndex < count)
+          .map((columnIndex) => ({
+            index: columnIndex,
+            shape: ["sphere", "box", "cylinder"][columnIndex % 3]!,
+            initialX: positions[columnIndex]!.x,
+            initialY: positions[columnIndex]!.y,
+            initialZ: positions[columnIndex]!.z,
+            trace: traceByBody.get(columnIndex) ?? []
+          }))
       });
     }
     Jolt.destroy(position);
