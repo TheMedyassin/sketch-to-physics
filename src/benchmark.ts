@@ -40,13 +40,19 @@ function loadJoltModule(): Promise<{ api: any; initMs: number }> {
   return joltModulePromise;
 }
 
+type EscapeTracePoint = { step: number; x: number; y: number; z: number };
+
 type EscapeDetail = {
   index: number;
   shape: string;
+  initialX: number;
+  initialY: number;
+  initialZ: number;
   x: number;
   y: number;
   z: number;
   speed: number;
+  trace: EscapeTracePoint[];
 };
 
 type Result = {
@@ -259,11 +265,31 @@ async function runRapier(count: number): Promise<Result> {
 
     // Measure groups of steps to reduce timer quantisation. Percentiles are
     // calculated from batch-average step times, not individual-step spikes.
+    const traceByBody = new Map<number, EscapeTracePoint[]>();
+    const inspectPositions = (step: number) => {
+      bodies.forEach((body, index) => {
+        const position = body.translation();
+        if (Math.abs(position.x) > 4 || Math.abs(position.z) > 4 || position.y < -0.75) {
+          const trace = traceByBody.get(index) ?? [];
+          if (trace.length < 12) {
+            trace.push({ step, x: position.x, y: position.y, z: position.z });
+            traceByBody.set(index, trace);
+          }
+        }
+      });
+    };
+
+    for (let step = 0; step < WARMUP_STEPS; step += 1) {
+      world.step();
+      if ((step + 1) % 30 === 0) inspectPositions(step + 1);
+    }
+
     const timings: number[] = [];
     for (let sample = 0; sample < MEASURED_SAMPLES; sample += 1) {
       const start = performance.now();
       for (let step = 0; step < SAMPLE_STEPS; step += 1) world.step();
       timings.push((performance.now() - start) / SAMPLE_STEPS);
+      inspectPositions(WARMUP_STEPS + (sample + 1) * SAMPLE_STEPS);
     }
 
     const escapedDetails: EscapeDetail[] = [];
@@ -274,10 +300,14 @@ async function runRapier(count: number): Promise<Result> {
         escapedDetails.push({
           index,
           shape: ["sphere", "box", "cylinder"][index % 3]!,
+          initialX: positions[index]!.x,
+          initialY: positions[index]!.y,
+          initialZ: positions[index]!.z,
           x: position.x,
           y: position.y,
           z: position.z,
-          speed: Math.hypot(velocity.x, velocity.y, velocity.z)
+          speed: Math.hypot(velocity.x, velocity.y, velocity.z),
+          trace: traceByBody.get(index) ?? []
         });
       }
     });
@@ -475,23 +505,46 @@ async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
   });
   const buildMs = runtime.setupMs + performance.now() - buildStart;
 
+  const dynamicBodies = runtime.bodies.slice(1);
+  const traceByBody = new Map<number, EscapeTracePoint[]>();
+  const inspectPositions = (step: number) => {
+    dynamicBodies.forEach((body, index) => {
+      const position = body.GetPosition();
+      const x = position.GetX();
+      const y = position.GetY();
+      const z = position.GetZ();
+      if (Math.abs(x) > 4 || Math.abs(z) > 4 || y < -0.75) {
+        const trace = traceByBody.get(index) ?? [];
+        if (trace.length < 12) {
+          trace.push({ step, x, y, z });
+          traceByBody.set(index, trace);
+        }
+      }
+      runtime.api.destroy(position);
+    });
+  };
+
   console.info("[jolt] beginning warm-up steps");
-  for (let step = 0; step < WARMUP_STEPS; step += 1) runtime.physics.Step(FIXED_DT, 1);
+  for (let step = 0; step < WARMUP_STEPS; step += 1) {
+    runtime.physics.Step(FIXED_DT, 1);
+    if ((step + 1) % 30 === 0) inspectPositions(step + 1);
+  }
   console.info("[jolt] warm-up complete");
 
-  // Measure groups of steps to reduce timer quantisation. Percentiles are
-  // calculated from batch-average step times, not individual-step spikes.
+  // Measure groups of steps to reduce timer quantisation. Trace inspection is
+  // performed after each timed batch, outside the measured interval.
   const timings: number[] = [];
   for (let sample = 0; sample < MEASURED_SAMPLES; sample += 1) {
     const start = performance.now();
     for (let step = 0; step < SAMPLE_STEPS; step += 1) runtime.physics.Step(FIXED_DT, 1);
     timings.push((performance.now() - start) / SAMPLE_STEPS);
+    inspectPositions(WARMUP_STEPS + (sample + 1) * SAMPLE_STEPS);
   }
   console.info("[jolt] measured steps complete");
 
   const escapedDetails: EscapeDetail[] = [];
   const Jolt = runtime.api;
-  runtime.bodies.slice(1).forEach((body, index) => {
+  dynamicBodies.forEach((body, index) => {
     const position = body.GetPosition();
     const velocity = body.GetLinearVelocity();
     const x = position.GetX();
@@ -505,10 +558,14 @@ async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
       escapedDetails.push({
         index,
         shape: ["sphere", "box", "cylinder"][index % 3]!,
+        initialX: positions[index]!.x,
+        initialY: positions[index]!.y,
+        initialZ: positions[index]!.z,
         x,
         y,
         z,
-        speed: Math.hypot(vx, vy, vz)
+        speed: Math.hypot(vx, vy, vz),
+        trace: traceByBody.get(index) ?? []
       });
     }
     Jolt.destroy(position);
@@ -758,7 +815,7 @@ async function runComparison(): Promise<void> {
       results.push(result);
       log(`Rapier complete: p50 ${result.p50Ms.toFixed(3)} ms, p95 ${result.p95Ms.toFixed(3)} ms, escaped ${result.escaped}.`);
       if (result.escapedDetails.length > 0) {
-        log(`Rapier escaped-body details: ${JSON.stringify(result.escapedDetails.map((body) => ({ ...body, x: Number(body.x.toFixed(3)), y: Number(body.y.toFixed(3)), z: Number(body.z.toFixed(3)), speed: Number(body.speed.toFixed(3)) })))}`);
+        log(`Rapier escaped-body details: ${JSON.stringify(result.escapedDetails.map((body) => ({ ...body, x: Number(body.initialX: Number(body.initialX.toFixed(3)), initialY: Number(body.initialY.toFixed(3)), initialZ: Number(body.initialZ.toFixed(3)), x: Number(body.x.toFixed(3)), y: Number(body.y.toFixed(3)), z: Number(body.z.toFixed(3)), speed: Number(body.speed.toFixed(3)), trace: body.trace.map((point) => ({ step: point.step, x: Number(point.x.toFixed(3)), y: Number(point.y.toFixed(3)), z: Number(point.z.toFixed(3)) })) })))}`);
       }
     };
     const joltRun = async () => {
