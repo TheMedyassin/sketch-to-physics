@@ -211,21 +211,21 @@ function isEscapedPosition(x: number, y: number, z: number): boolean {
 }
 
 function makePositions(count: number): Array<{ x: number; y: number; z: number }> {
-  // Four-layer stacks create repeatable body-to-body contacts instead of widely
-  // spaced objects that mostly fall independently onto the floor.
+  // Use four aligned layers of identical boxes with a small, consistent
+  // clearance. This tests repeatable contact-stack stability without the
+  // intentional rolling instability of spheres or cylinders stacked together.
   const columns = Math.ceil(Math.sqrt(count / 4));
-  const spacing = 0.66;
+  const spacing = 0.6;
 
   return Array.from({ length: count }, (_, index) => {
     const layer = Math.floor(index / (columns * columns));
     const column = index % columns;
     const row = Math.floor(index / columns) % columns;
-    const stagger = layer % 2 === 0 ? -0.055 : 0.055;
 
     return {
-      x: (column - (columns - 1) / 2) * spacing + stagger,
-      y: 0.95 + layer * 0.68,
-      z: (row - (columns - 1) / 2) * spacing - stagger
+      x: (column - (columns - 1) / 2) * spacing,
+      y: 0.31 + layer * spacing,
+      z: (row - (columns - 1) / 2) * spacing
     };
   });
 }
@@ -269,16 +269,8 @@ async function runRapier(count: number): Promise<Result> {
           .setCanSleep(true)
       );
 
-      const shape = index % 3;
-      let collider: RAPIER.ColliderDesc;
-      if (shape === 0) {
-        collider = RAPIER.ColliderDesc.ball(0.29);
-      } else if (shape === 1) {
-        collider = RAPIER.ColliderDesc.cuboid(0.29, 0.29, 0.29);
-      } else {
-        collider = RAPIER.ColliderDesc.cylinder(0.32, 0.27);
-      }
-      world.createCollider(collider.setFriction(0.65).setRestitution(0.08), body);
+      const collider = RAPIER.ColliderDesc.cuboid(0.29, 0.29, 0.29);
+      world.createCollider(collider.setFriction(0.65).setRestitution(0.02), body);
       bodies.push(body);
     });
 
@@ -316,7 +308,7 @@ async function runRapier(count: number): Promise<Result> {
       if (isEscapedPosition(position.x, position.y, position.z)) {
         escapedDetails.push({
           index,
-          shape: ["sphere", "box", "cylinder"][index % 3]!,
+          shape: "box",
           initialX: positions[index]!.x,
           initialY: positions[index]!.y,
           initialZ: positions[index]!.z,
@@ -332,7 +324,7 @@ async function runRapier(count: number): Promise<Result> {
             .filter((columnIndex) => columnIndex < count)
             .map((columnIndex) => ({
               index: columnIndex,
-              shape: ["sphere", "box", "cylinder"][columnIndex % 3]!,
+              shape: "box",
               initialX: positions[columnIndex]!.x,
               initialY: positions[columnIndex]!.y,
               initialZ: positions[columnIndex]!.z,
@@ -542,7 +534,7 @@ async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
   }
   const traceIndices = [...traceIndexSet].sort((a, b) => a - b);
   positions.forEach((position, index) => {
-    addJoltDynamic(runtime, position, index % 3);
+    addJoltDynamic(runtime, position, 1, 0.29, 0.65, 0.02);
     if ((index + 1) % 25 === 0 || index === positions.length - 1) {
       console.info(`[jolt] created ${index + 1}/${positions.length} dynamic bodies`);
     }
@@ -611,7 +603,7 @@ async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
           .filter((columnIndex) => columnIndex < count)
           .map((columnIndex) => ({
             index: columnIndex,
-            shape: ["sphere", "box", "cylinder"][columnIndex % 3]!,
+            shape: "box",
             initialX: positions[columnIndex]!.x,
             initialY: positions[columnIndex]!.y,
             initialZ: positions[columnIndex]!.z,
