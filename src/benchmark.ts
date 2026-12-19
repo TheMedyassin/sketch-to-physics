@@ -144,6 +144,7 @@ type JoltRuntime = {
   physics: any;
   bodyInterface: any;
   bodies: any[];
+  shapes: any[];
   initMs: number;
   assertHandler: any;
 };
@@ -194,6 +195,7 @@ async function initialiseJolt(): Promise<JoltRuntime> {
     physics,
     bodyInterface: physics.GetPhysicsSystem().GetBodyInterface(),
     bodies: [],
+    shapes: [],
     initMs: performance.now() - started,
     // JoltInterface takes ownership of the three filter interfaces from JoltSettings.
     assertHandler: assertFailed
@@ -228,12 +230,12 @@ function addJoltBox(
   settings.mFriction = friction;
   settings.mRestitution = restitution;
 
-  // BodyCreationSettings now owns a shape reference.
-  shape.Release();
+  // Keep the directly constructed shape alive until its body has been destroyed.
   const body = runtime.bodyInterface.CreateBody(settings);
   Jolt.destroy(settings);
   runtime.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_Activate);
   runtime.bodies.push(body);
+  runtime.shapes.push(shape);
 }
 
 function addJoltDynamic(
@@ -267,8 +269,7 @@ function addJoltDynamic(
   settings.mFriction = 0.65;
   settings.mRestitution = 0.08;
 
-  // BodyCreationSettings now owns a shape reference.
-  shape.Release();
+  // Keep the directly constructed shape alive until its body has been destroyed.
   const body = runtime.bodyInterface.CreateBody(settings);
   Jolt.destroy(settings);
   runtime.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_Activate);
@@ -283,6 +284,12 @@ function destroyJolt(runtime: JoltRuntime): void {
     // DestroyBody also releases the Embind body wrapper.
     runtime.bodyInterface.DestroyBody(id);
   }
+  runtime.bodies.length = 0;
+
+  // Shapes were created directly (not through ShapeResult); release their creator references after all bodies are gone.
+  for (const shape of runtime.shapes) shape.Release();
+  runtime.shapes.length = 0;
+
   Jolt.destroy(runtime.physics);
   Jolt.destroy(runtime.assertHandler);
 }
