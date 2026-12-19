@@ -23,11 +23,13 @@ type Result = {
 };
 
 function log(message: string): void {
+  console.info(`[benchmark] ${message}`);
   logElement.textContent += `\n${message}`;
   logElement.scrollTop = logElement.scrollHeight;
 }
 
 function setProgress(message: string): void {
+  console.info(`[benchmark-status] ${message}`);
   progress.textContent = message;
 }
 
