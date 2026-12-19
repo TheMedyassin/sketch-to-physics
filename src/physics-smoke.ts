@@ -60,8 +60,33 @@ async function runPhysicsSmokeTest(): Promise<void> {
       rotation: { x: 0, y: 0, z: 0, w: 1 }
     });
 
+    status.textContent = "Checking invalid scale rejection…";
+    let nonUniformSphereScaleRejected = false;
+    try {
+      world.setScale(sphere, { x: 1.25, y: 1.3, z: 1.25 });
+    } catch {
+      nonUniformSphereScaleRejected = true;
+    }
+    if (!nonUniformSphereScaleRejected) {
+      throw new Error("Sphere colliders should reject non-uniform scaling.");
+    }
+
+    let undersizedScaleRejected = false;
+    try {
+      world.setScale(box, { x: 0.05, y: 0.05, z: 0.05 });
+    } catch {
+      undersizedScaleRejected = true;
+    }
+    if (!undersizedScaleRejected) {
+      throw new Error("Physics colliders should reject scales below the supported minimum.");
+    }
+
     status.textContent = "Updating rigid-body scales…";
     world.setScale(sphere, { x: 1.25, y: 1.25, z: 1.25 });
+    // Reapplying a scale must replace the collider from its original dimensions,
+    // rather than multiplying the previous scale a second time.
+    world.setScale(box, { x: 1.2, y: 0.9, z: 1.1 });
+    world.setScale(box, { x: 1.1, y: 0.8, z: 1.2 });
     world.setScale(box, { x: 1.2, y: 0.9, z: 1.1 });
     world.setScale(cylinder, { x: 1.4, y: 1.2, z: 1.4 });
     world.step();
@@ -109,6 +134,7 @@ async function runPhysicsSmokeTest(): Promise<void> {
       cylinderY: Number(transforms.cylinder.position.y.toFixed(3)),
       transformUpdate: "PASS",
       physicsScaling: "PASS",
+      invalidScaleRejected: nonUniformSphereScaleRejected && undersizedScaleRejected,
       removedBodyRejected
     }, null, 2);
     status.textContent = "PASS — Jolt adapter created, simulated, transformed, scaled, read, and removed bodies.";

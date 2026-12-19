@@ -49,9 +49,18 @@ function assertFiniteVector(value: Vector3Like, label: string): void {
 
 /** Copy caller-owned shape data so later mutations cannot change our scale basis. */
 function cloneShape(shape: PhysicsShape): PhysicsShape {
-  if (shape.type === "box") return { type: "box", halfExtents: { ...shape.halfExtents } };
-  if (shape.type === "sphere") return { type: "sphere", radius: shape.radius };
-  return { type: "cylinder", halfHeight: shape.halfHeight, radius: shape.radius };
+  switch ((shape as { type: string }).type) {
+    case "box":
+      return { type: "box", halfExtents: { ...(shape as Extract<PhysicsShape, { type: "box" }>).halfExtents } };
+    case "sphere":
+      return { type: "sphere", radius: (shape as Extract<PhysicsShape, { type: "sphere" }>).radius };
+    case "cylinder": {
+      const cylinder = shape as Extract<PhysicsShape, { type: "cylinder" }>;
+      return { type: "cylinder", halfHeight: cylinder.halfHeight, radius: cylinder.radius };
+    }
+    default:
+      throw new TypeError(`Unsupported physics shape type: ${String((shape as { type?: unknown }).type)}`);
+  }
 }
 
 /** Validate material values before passing them into native physics settings. */
@@ -186,10 +195,19 @@ export class JoltPhysicsWorld {
 
     const friction = options.friction ?? 0.65;
     const restitution = options.restitution ?? 0.05;
+    const allowSleeping = options.allowSleeping ?? true;
     validateMaterial(friction, restitution);
+    if (typeof allowSleeping !== "boolean") {
+      throw new TypeError("allowSleeping must be a boolean.");
+    }
 
-    const shape = this.createShape(options.shape);
     const motionType = options.motionType ?? "dynamic";
+    if (motionType !== "static" && motionType !== "dynamic" && motionType !== "kinematic") {
+      throw new TypeError(`Unsupported body motion type: ${String(motionType)}`);
+    }
+
+    const shapeOptions = cloneShape(options.shape);
+    const shape = this.createShape(shapeOptions);
     const joltMotionType = motionType === "static"
       ? this.Jolt.EMotionType_Static
       : motionType === "kinematic"
@@ -216,7 +234,7 @@ export class JoltPhysicsWorld {
       );
       settings.mFriction = friction;
       settings.mRestitution = restitution;
-      settings.mAllowSleeping = options.allowSleeping ?? true;
+      settings.mAllowSleeping = allowSleeping;
 
       body = this.bodyInterface.CreateBody(settings);
       if (!body) throw new Error("Jolt could not create the requested rigid body.");
@@ -230,7 +248,7 @@ export class JoltPhysicsWorld {
       const handle = this.nextHandle++;
       this.bodies.set(handle, body);
       this.bodyShapes.set(handle, shape);
-      this.bodyShapeOptions.set(handle, cloneShape(options.shape));
+      this.bodyShapeOptions.set(handle, shapeOptions);
       this.bodyMotionTypes.set(handle, motionType);
       return handle;
     } catch (error) {
@@ -336,11 +354,9 @@ export class JoltPhysicsWorld {
     if (!body || !baseOptions) throw new Error(`Unknown physics body handle: ${handle}`);
 
     assertFiniteVector(scale, "Body scale");
-    assertPositive(scale.x, "Body scale x");
-    assertPositive(scale.y, "Body scale y");
-    assertPositive(scale.z, "Body scale z");
-    if (Math.max(scale.x, scale.y, scale.z) > 5) {
-      throw new RangeError("Body scale cannot exceed 5 on any axis.");
+    const scaleValues = [scale.x, scale.y, scale.z];
+    if (scaleValues.some((value) => !Number.isFinite(value) || value < 0.1 || value > 5)) {
+      throw new RangeError("Body scale must be between 0.1 and 5 on every axis.");
     }
 
     let scaledOptions: PhysicsShape;
@@ -457,7 +473,7 @@ export class JoltPhysicsWorld {
     } else if (shapeOptions.type === "sphere") {
       assertPositive(shapeOptions.radius, "Sphere radius");
       shape = new this.Jolt.SphereShape(shapeOptions.radius, null);
-    } else {
+    } else if (shapeOptions.type === "cylinder") {
       assertPositive(shapeOptions.halfHeight, "Cylinder half-height");
       assertPositive(shapeOptions.radius, "Cylinder radius");
       shape = new this.Jolt.CylinderShape(
@@ -466,6 +482,8 @@ export class JoltPhysicsWorld {
         0.05,
         null
       );
+    } else {
+      throw new TypeError(`Unsupported physics shape type: ${String((shapeOptions as { type?: unknown }).type)}`);
     }
 
     shape.AddRef();

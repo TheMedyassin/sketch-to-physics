@@ -1,14 +1,20 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import initJolt from "jolt-physics/wasm-compat";
 
-const runButton = document.querySelector<HTMLButtonElement>("#run")!;
-const countSelect = document.querySelector<HTMLSelectElement>("#body-count")!;
-const progress = document.querySelector<HTMLDivElement>("#progress")!;
-const resultsBody = document.querySelector<HTMLTableSectionElement>("#results")!;
-const ccdResultsBody = document.querySelector<HTMLTableSectionElement>("#ccd-results")!;
-const rampResultsBody = document.querySelector<HTMLTableSectionElement>("#ramp-results")!;
-const platformResultsBody = document.querySelector<HTMLTableSectionElement>("#platform-results")!;
-const logElement = document.querySelector<HTMLDivElement>("#log")!;
+function getRequiredElement<T extends HTMLElement>(selector: string): T {
+  const element = document.querySelector<T>(selector);
+  if (!element) throw new Error(`The benchmark page is missing "${selector}".`);
+  return element;
+}
+
+const runButton = getRequiredElement<HTMLButtonElement>("#run");
+const countSelect = getRequiredElement<HTMLSelectElement>("#body-count");
+const progress = getRequiredElement<HTMLDivElement>("#progress");
+const resultsBody = getRequiredElement<HTMLTableSectionElement>("#results");
+const ccdResultsBody = getRequiredElement<HTMLTableSectionElement>("#ccd-results");
+const rampResultsBody = getRequiredElement<HTMLTableSectionElement>("#ramp-results");
+const platformResultsBody = getRequiredElement<HTMLTableSectionElement>("#platform-results");
+const logElement = getRequiredElement<HTMLDivElement>("#log");
 
 const FIXED_DT = 1 / 60;
 const WARMUP_STEPS = 120;
@@ -358,69 +364,103 @@ type JoltRuntime = {
   initMs: number;
   setupMs: number;
   assertHandler: any;
+  disposed: boolean;
 };
 
 // The runtime owns every native body and shape until destroyJolt() releases them.
 async function initialiseJolt(): Promise<JoltRuntime> {
   const { api: Jolt, initMs } = await loadJoltModule();
   const setupStarted = performance.now();
-  console.info("[jolt] WASM module ready");
-  const settings = new Jolt.JoltSettings();
-  // Use the single-threaded browser build: no SharedArrayBuffer or worker setup required.
-  settings.mMaxWorkerThreads = 0;
-  // Capacity for the largest benchmark case (1,000 bodies) without Jolt's much larger defaults.
-  settings.mMaxBodies = 4096;
-  settings.mMaxBodyPairs = 32768;
-  settings.mMaxContactConstraints = 8192;
 
-  const assertFailed = new Jolt.AssertFailedHandlerJS();
-  assertFailed.OnAssertFailed = (expression: number, message: number, file: number, line: number) => {
-    console.error(
-      `Jolt assertion failed: (${Jolt.UTF8ToString(expression)}) ${Jolt.UTF8ToString(message)} at ${Jolt.UTF8ToString(file)}:${line}`
+  // Keep local references until ownership has moved into JoltSettings or the
+  // physics interface. If setup fails, release only the wrappers still owned here.
+  let settings: any = null;
+  let assertFailed: any = null;
+  let objectFilter: any = null;
+  let broadPhaseInterface: any = null;
+  let objectVsBroadPhaseFilter: any = null;
+  let physics: any = null;
+
+  try {
+    settings = new Jolt.JoltSettings();
+    assertFailed = new Jolt.AssertFailedHandlerJS();
+    settings.mMaxWorkerThreads = 0;
+    settings.mMaxBodies = 4096;
+    settings.mMaxBodyPairs = 32768;
+    settings.mMaxContactConstraints = 8192;
+
+    assertFailed.OnAssertFailed = (expression: number, message: number, file: number, line: number) => {
+      console.error(
+        `Jolt assertion failed: (${Jolt.UTF8ToString(expression)}) ${Jolt.UTF8ToString(message)} at ${Jolt.UTF8ToString(file)}:${line}`
+      );
+    };
+    settings.mAssertFailedHandler = assertFailed;
+
+    // Static bodies use layer 0; dynamic and kinematic bodies use layer 1.
+    objectFilter = new Jolt.ObjectLayerPairFilterTable(2);
+    objectFilter.EnableCollision(0, 1);
+    objectFilter.EnableCollision(1, 1);
+
+    const broadStatic = new Jolt.BroadPhaseLayer(0);
+    const broadMoving = new Jolt.BroadPhaseLayer(1);
+    broadPhaseInterface = new Jolt.BroadPhaseLayerInterfaceTable(2, 2);
+    try {
+      broadPhaseInterface.MapObjectToBroadPhaseLayer(0, broadStatic);
+      broadPhaseInterface.MapObjectToBroadPhaseLayer(1, broadMoving);
+    } finally {
+      Jolt.destroy(broadStatic);
+      Jolt.destroy(broadMoving);
+    }
+
+    objectVsBroadPhaseFilter = new Jolt.ObjectVsBroadPhaseLayerFilterTable(
+      broadPhaseInterface,
+      2,
+      objectFilter,
+      2
     );
-  };
-  settings.mAssertFailedHandler = assertFailed;
 
-  const objectFilter = new Jolt.ObjectLayerPairFilterTable(2);
-  objectFilter.EnableCollision(0, 1);
-  objectFilter.EnableCollision(1, 1);
+    // JoltSettings takes ownership when each interface is assigned.
+    settings.mObjectLayerPairFilter = objectFilter;
+    objectFilter = null;
+    settings.mBroadPhaseLayerInterface = broadPhaseInterface;
+    broadPhaseInterface = null;
+    settings.mObjectVsBroadPhaseLayerFilter = objectVsBroadPhaseFilter;
+    objectVsBroadPhaseFilter = null;
 
-  const broadStatic = new Jolt.BroadPhaseLayer(0);
-  const broadMoving = new Jolt.BroadPhaseLayer(1);
-  const broadPhaseInterface = new Jolt.BroadPhaseLayerInterfaceTable(2, 2);
-  broadPhaseInterface.MapObjectToBroadPhaseLayer(0, broadStatic);
-  broadPhaseInterface.MapObjectToBroadPhaseLayer(1, broadMoving);
-  // The table copies these value objects, so their wrappers can be released now.
-  Jolt.destroy(broadStatic);
-  Jolt.destroy(broadMoving);
+    console.info("[jolt] constructing physics interface");
+    physics = new Jolt.JoltInterface(settings);
+    console.info("[jolt] physics interface ready");
 
-  settings.mObjectLayerPairFilter = objectFilter;
-  settings.mBroadPhaseLayerInterface = broadPhaseInterface;
-  const objectVsBroadPhaseFilter = new Jolt.ObjectVsBroadPhaseLayerFilterTable(
-    settings.mBroadPhaseLayerInterface,
-    2,
-    settings.mObjectLayerPairFilter,
-    2
-  );
-  settings.mObjectVsBroadPhaseLayerFilter = objectVsBroadPhaseFilter;
+    const ownedSettings = settings;
+    settings = null;
+    Jolt.destroy(ownedSettings);
 
-  console.info("[jolt] constructing physics interface");
-  const physics = new Jolt.JoltInterface(settings);
-  console.info("[jolt] physics interface ready");
-  Jolt.destroy(settings);
-
-  return {
-    api: Jolt,
-    physics,
-    bodyInterface: physics.GetPhysicsSystem().GetBodyInterface(),
-    bodies: [],
-    shapes: [],
-    initMs,
-    // Count physics-system construction with scene build, not with module startup.
-    setupMs: performance.now() - setupStarted,
-    // JoltInterface takes ownership of the three filter interfaces from JoltSettings.
-    assertHandler: assertFailed
-  };
+    const runtime: JoltRuntime = {
+      api: Jolt,
+      physics,
+      bodyInterface: physics.GetPhysicsSystem().GetBodyInterface(),
+      bodies: [],
+      shapes: [],
+      initMs,
+      // Count physics-system construction with scene build, not module startup.
+      setupMs: performance.now() - setupStarted,
+      // The assertion handler remains live for the lifetime of this runtime.
+      assertHandler: assertFailed,
+      disposed: false
+    };
+    physics = null;
+    assertFailed = null;
+    return runtime;
+  } catch (error) {
+    // These variables are null once ownership has moved to another Jolt object.
+    if (physics) Jolt.destroy(physics);
+    if (settings) Jolt.destroy(settings);
+    if (objectVsBroadPhaseFilter) Jolt.destroy(objectVsBroadPhaseFilter);
+    if (broadPhaseInterface) Jolt.destroy(broadPhaseInterface);
+    if (objectFilter) Jolt.destroy(objectFilter);
+    if (assertFailed) Jolt.destroy(assertFailed);
+    throw error;
+  }
 }
 
 // Create a Jolt box and retain its native shape reference in the active runtime.
@@ -435,31 +475,52 @@ function addJoltBox(
   rotation = { x: 0, y: 0, z: 0, w: 1 }
 ): any {
   const Jolt = runtime.api;
-  const extentVector = new Jolt.Vec3(halfExtents.x, halfExtents.y, halfExtents.z);
-  const shape = new Jolt.BoxShape(extentVector, 0.05, null);
-  Jolt.destroy(extentVector);
-  shape.AddRef();
-  runtime.shapes.push(shape);
+  let extentVector: any = null;
+  let shape: any = null;
+  let bodyPosition: any = null;
+  let bodyRotation: any = null;
+  let settings: any = null;
+  let body: any = null;
+  let bodyAdded = false;
 
-  const bodyPosition = new Jolt.RVec3(position.x, position.y, position.z);
-  const bodyRotation = new Jolt.Quat(rotation.x, rotation.y, rotation.z, rotation.w);
-  const settings = new Jolt.BodyCreationSettings(
-    shape,
-    bodyPosition,
-    bodyRotation,
-    motionType,
-    layer
-  );
-  Jolt.destroy(bodyPosition);
-  Jolt.destroy(bodyRotation);
-  settings.mFriction = friction;
-  settings.mRestitution = restitution;
+  try {
+    extentVector = new Jolt.Vec3(halfExtents.x, halfExtents.y, halfExtents.z);
+    shape = new Jolt.BoxShape(extentVector, 0.05, null);
+    shape.AddRef();
+    try {
+      runtime.shapes.push(shape);
+    } catch (error) {
+      shape.Release();
+      shape = null;
+      throw error;
+    }
 
-  const body = runtime.bodyInterface.CreateBody(settings);
-  Jolt.destroy(settings);
-  runtime.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_Activate);
-  runtime.bodies.push(body);
-  return body;
+    bodyPosition = new Jolt.RVec3(position.x, position.y, position.z);
+    bodyRotation = new Jolt.Quat(rotation.x, rotation.y, rotation.z, rotation.w);
+    settings = new Jolt.BodyCreationSettings(shape, bodyPosition, bodyRotation, motionType, layer);
+    settings.mFriction = friction;
+    settings.mRestitution = restitution;
+
+    body = runtime.bodyInterface.CreateBody(settings);
+    if (!body) throw new Error("Jolt could not create a benchmark box body.");
+    runtime.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_Activate);
+    bodyAdded = true;
+    runtime.bodies.push(body);
+    return body;
+  } catch (error) {
+    if (body) {
+      if (bodyAdded) {
+        try { runtime.bodyInterface.RemoveBody(body.GetID()); } catch { /* DestroyBody is still attempted. */ }
+      }
+      try { runtime.bodyInterface.DestroyBody(body.GetID()); } catch { /* The runtime cleanup reports any remaining resources. */ }
+    }
+    throw error;
+  } finally {
+    if (settings) Jolt.destroy(settings);
+    if (bodyPosition) Jolt.destroy(bodyPosition);
+    if (bodyRotation) Jolt.destroy(bodyRotation);
+    if (extentVector) Jolt.destroy(extentVector);
+  }
 }
 
 // Add one dynamic primitive to the current Jolt scenario.
@@ -473,58 +534,119 @@ function addJoltDynamic(
   allowSleeping = true
 ): any {
   const Jolt = runtime.api;
-  let shape: any;
-  if (shapeIndex === 0) {
-    shape = new Jolt.SphereShape(sphereRadius, null);
-  } else if (shapeIndex === 1) {
-    const extentVector = new Jolt.Vec3(0.29, 0.29, 0.29);
-    shape = new Jolt.BoxShape(extentVector, 0.05, null);
-    Jolt.destroy(extentVector);
-  } else {
-    shape = new Jolt.CylinderShape(0.32, 0.27, 0.05, null);
+  let shape: any = null;
+  let extentVector: any = null;
+  let bodyPosition: any = null;
+  let bodyRotation: any = null;
+  let settings: any = null;
+  let body: any = null;
+  let bodyAdded = false;
+
+  try {
+    if (shapeIndex === 0) {
+      shape = new Jolt.SphereShape(sphereRadius, null);
+    } else if (shapeIndex === 1) {
+      extentVector = new Jolt.Vec3(0.29, 0.29, 0.29);
+      shape = new Jolt.BoxShape(extentVector, 0.05, null);
+    } else if (shapeIndex === 2) {
+      shape = new Jolt.CylinderShape(0.32, 0.27, 0.05, null);
+    } else {
+      throw new RangeError(`Unsupported Jolt benchmark shape index: ${shapeIndex}`);
+    }
+
+    shape.AddRef();
+    try {
+      runtime.shapes.push(shape);
+    } catch (error) {
+      shape.Release();
+      shape = null;
+      throw error;
+    }
+
+    bodyPosition = new Jolt.RVec3(position.x, position.y, position.z);
+    bodyRotation = new Jolt.Quat(0, 0, 0, 1);
+    settings = new Jolt.BodyCreationSettings(
+      shape,
+      bodyPosition,
+      bodyRotation,
+      Jolt.EMotionType_Dynamic,
+      1
+    );
+    settings.mFriction = friction;
+    settings.mRestitution = restitution;
+    settings.mAllowSleeping = allowSleeping;
+
+    body = runtime.bodyInterface.CreateBody(settings);
+    if (!body) throw new Error("Jolt could not create a benchmark dynamic body.");
+    runtime.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_Activate);
+    bodyAdded = true;
+    runtime.bodies.push(body);
+    return body;
+  } catch (error) {
+    if (body) {
+      if (bodyAdded) {
+        try { runtime.bodyInterface.RemoveBody(body.GetID()); } catch { /* DestroyBody is still attempted. */ }
+      }
+      try { runtime.bodyInterface.DestroyBody(body.GetID()); } catch { /* The runtime cleanup reports any remaining resources. */ }
+    }
+    throw error;
+  } finally {
+    if (settings) Jolt.destroy(settings);
+    if (bodyPosition) Jolt.destroy(bodyPosition);
+    if (bodyRotation) Jolt.destroy(bodyRotation);
+    if (extentVector) Jolt.destroy(extentVector);
   }
-  shape.AddRef();
-  runtime.shapes.push(shape);
-
-  const bodyPosition = new Jolt.RVec3(position.x, position.y, position.z);
-  const bodyRotation = new Jolt.Quat(0, 0, 0, 1);
-  const settings = new Jolt.BodyCreationSettings(
-    shape,
-    bodyPosition,
-    bodyRotation,
-    Jolt.EMotionType_Dynamic,
-    1
-  );
-  Jolt.destroy(bodyPosition);
-  Jolt.destroy(bodyRotation);
-  settings.mFriction = friction;
-  settings.mRestitution = restitution;
-  settings.mAllowSleeping = allowSleeping;
-
-  const body = runtime.bodyInterface.CreateBody(settings);
-  Jolt.destroy(settings);
-  runtime.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_Activate);
-  runtime.bodies.push(body);
-  return body;
 }
 
 // Destroy bodies before releasing their caller-owned shapes and physics system.
 function destroyJolt(runtime: JoltRuntime): void {
+  if (runtime.disposed) return;
+  runtime.disposed = true;
+
   const Jolt = runtime.api;
+  const cleanupErrors: unknown[] = [];
+
+  // Destroy every body before the physics system and its caller-owned shapes.
   for (const body of runtime.bodies) {
     const id = body.GetID();
-    runtime.bodyInterface.RemoveBody(id);
-    // DestroyBody also releases the Embind body wrapper.
-    runtime.bodyInterface.DestroyBody(id);
+    try {
+      runtime.bodyInterface.RemoveBody(id);
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
+    try {
+      runtime.bodyInterface.DestroyBody(id);
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
   }
   runtime.bodies.length = 0;
 
-  // Hold caller-owned RefTarget references until every body using them is gone.
-  for (const shape of runtime.shapes) shape.Release();
+  // Destroying the system releases any remaining internal body references.
+  try {
+    Jolt.destroy(runtime.physics);
+  } catch (error) {
+    cleanupErrors.push(error);
+  }
+
+  for (const shape of runtime.shapes) {
+    try {
+      shape.Release();
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
+  }
   runtime.shapes.length = 0;
 
-  Jolt.destroy(runtime.physics);
-  Jolt.destroy(runtime.assertHandler);
+  try {
+    Jolt.destroy(runtime.assertHandler);
+  } catch (error) {
+    cleanupErrors.push(error);
+  }
+
+  if (cleanupErrors.length > 0) {
+    console.error("Jolt benchmark cleanup encountered errors:", cleanupErrors);
+  }
 }
 
 // Run the same stack, warm-up and timing batches used by the Rapier comparison.
@@ -675,32 +797,58 @@ function runJoltCcd(runtime: JoltRuntime): CcdResult {
 
   const shape = new Jolt.SphereShape(0.1, null);
   shape.AddRef();
-  runtime.shapes.push(shape);
+  try {
+    runtime.shapes.push(shape);
+  } catch (error) {
+    shape.Release();
+    throw error;
+  }
 
-  const bodyPosition = new Jolt.RVec3(-5, 0, 0);
-  const bodyRotation = new Jolt.Quat(0, 0, 0, 1);
-  const settings = new Jolt.BodyCreationSettings(
-    shape,
-    bodyPosition,
-    bodyRotation,
-    Jolt.EMotionType_Dynamic,
-    1
-  );
-  Jolt.destroy(bodyPosition);
-  Jolt.destroy(bodyRotation);
-  settings.mGravityFactor = 0;
-  settings.mFriction = 0;
-  settings.mRestitution = 0;
+  let bodyPosition: any = null;
+  let bodyRotation: any = null;
+  let settings: any = null;
+  let body: any = null;
+  let bodyAdded = false;
+  try {
+    bodyPosition = new Jolt.RVec3(-5, 0, 0);
+    bodyRotation = new Jolt.Quat(0, 0, 0, 1);
+    settings = new Jolt.BodyCreationSettings(
+      shape,
+      bodyPosition,
+      bodyRotation,
+      Jolt.EMotionType_Dynamic,
+      1
+    );
+    settings.mGravityFactor = 0;
+    settings.mFriction = 0;
+    settings.mRestitution = 0;
 
-  const body = runtime.bodyInterface.CreateBody(settings);
-  Jolt.destroy(settings);
-  runtime.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_Activate);
-  runtime.bodies.push(body);
+    body = runtime.bodyInterface.CreateBody(settings);
+    if (!body) throw new Error("Jolt could not create the CCD projectile body.");
+    runtime.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_Activate);
+    bodyAdded = true;
+    runtime.bodies.push(body);
+  } catch (error) {
+    if (body) {
+      if (bodyAdded) {
+        try { runtime.bodyInterface.RemoveBody(body.GetID()); } catch { /* DestroyBody is still attempted. */ }
+      }
+      try { runtime.bodyInterface.DestroyBody(body.GetID()); } catch { /* The runtime cleanup reports any remaining resources. */ }
+    }
+    throw error;
+  } finally {
+    if (settings) Jolt.destroy(settings);
+    if (bodyPosition) Jolt.destroy(bodyPosition);
+    if (bodyRotation) Jolt.destroy(bodyRotation);
+  }
 
   const velocity = new Jolt.Vec3(300, 0, 0);
-  runtime.bodyInterface.SetMotionQuality(body.GetID(), Jolt.EMotionQuality_LinearCast);
-  runtime.bodyInterface.SetLinearVelocity(body.GetID(), velocity);
-  Jolt.destroy(velocity);
+  try {
+    runtime.bodyInterface.SetMotionQuality(body.GetID(), Jolt.EMotionQuality_LinearCast);
+    runtime.bodyInterface.SetLinearVelocity(body.GetID(), velocity);
+  } finally {
+    Jolt.destroy(velocity);
+  }
 
   for (let step = 0; step < 8; step += 1) runtime.physics.Step(FIXED_DT, 1);
 
@@ -832,21 +980,27 @@ function runJoltPlatform(runtime: JoltRuntime): PlatformResult {
   const ball = addJoltDynamic(runtime, { x: startX, y: 0.4, z: 0 }, 0, 0.25, 0.95, 0);
   const rotation = new Jolt.Quat(0, 0, 0, 1);
 
-  // Let the sphere settle and establish a resting contact before the platform moves.
-  for (let step = 0; step < 30; step += 1) runtime.physics.Step(FIXED_DT, 1);
+  try {
+    // Let the sphere settle and establish a resting contact before the platform moves.
+    for (let step = 0; step < 30; step += 1) runtime.physics.Step(FIXED_DT, 1);
 
-  for (let step = 0; step < 120; step += 1) {
-    const nextX = startX + (2 * (step + 1)) / 120;
-    const target = new Jolt.RVec3(nextX, 0, 0);
-    runtime.bodyInterface.MoveKinematic(platform.GetID(), target, rotation, FIXED_DT);
-    runtime.physics.Step(FIXED_DT, 1);
-    Jolt.destroy(target);
+    for (let step = 0; step < 120; step += 1) {
+      const nextX = startX + (2 * (step + 1)) / 120;
+      const target = new Jolt.RVec3(nextX, 0, 0);
+      try {
+        runtime.bodyInterface.MoveKinematic(platform.GetID(), target, rotation, FIXED_DT);
+        runtime.physics.Step(FIXED_DT, 1);
+      } finally {
+        Jolt.destroy(target);
+      }
+    }
+
+    const positionView = ball.GetPosition();
+    const travel = positionView.GetX() - startX;
+    return { engine: "Jolt", travel, passed: travel > 0.4 };
+  } finally {
+    Jolt.destroy(rotation);
   }
-
-  Jolt.destroy(rotation);
-  const positionView = ball.GetPosition();
-  const travel = positionView.GetX() - startX;
-  return { engine: "Jolt", travel, passed: travel > 0.4 };
 }
 
 // Run the stack comparison, then independent CCD, ramp and moving-platform scenarios.
@@ -867,11 +1021,21 @@ async function runComparison(): Promise<void> {
 
   try {
     setProgress("Initialising both engines…");
-    const [rapierInitMs, joltRuntime] = await Promise.all([
+    const [rapierInitResult, joltInitResult] = await Promise.allSettled([
       initialiseRapierModule(),
       initialiseJolt()
     ]);
 
+    // Promise.all would lose a successfully-created Jolt runtime if Rapier
+    // rejected first. allSettled lets us release whichever side did initialise.
+    if (joltInitResult.status === "fulfilled" && rapierInitResult.status === "rejected") {
+      destroyJolt(joltInitResult.value);
+    }
+    if (rapierInitResult.status === "rejected") throw rapierInitResult.reason;
+    if (joltInitResult.status === "rejected") throw joltInitResult.reason;
+
+    const rapierInitMs = rapierInitResult.value;
+    const joltRuntime = joltInitResult.value;
     const rapierFirst = runNumber % 2 === 0;
     runNumber += 1;
     const results: Result[] = [];

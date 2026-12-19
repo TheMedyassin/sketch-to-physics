@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import WebGL from "three/addons/capabilities/WebGL.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
-import { JoltPhysicsWorld, type PhysicsBodyHandle, type PhysicsShape } from "./physics/jolt-world";
+import type { PhysicsBodyHandle, PhysicsShape } from "./physics/jolt-world";
 import "./style.css";
 
 function getRequiredElement<T extends HTMLElement>(selector: string): T {
@@ -552,7 +552,22 @@ if (!WebGL.isWebGL2Available()) {
         });
       } catch (error) {
         console.error("Unable to update the selected physics body:", error);
-        setSceneStatus("That transform could not be applied");
+        // Restore the last transform accepted by Jolt rather than leaving a
+        // render-only edit that would snap back on the next simulation step.
+        try {
+          const accepted = physicsWorld.readTransform(selectedBody.handle);
+          mesh.position.set(accepted.position.x, accepted.position.y, accepted.position.z);
+          mesh.quaternion.set(
+            accepted.rotation.x,
+            accepted.rotation.y,
+            accepted.rotation.z,
+            accepted.rotation.w
+          );
+          mesh.scale.copy(selectedBody.physicsScale);
+        } catch (restoreError) {
+          console.error("Unable to restore the selected object's last valid transform:", restoreError);
+        }
+        setSceneStatus("That transform was rejected; the last valid state was restored");
       }
     });
 
@@ -819,8 +834,10 @@ if (!WebGL.isWebGL2Available()) {
     setSceneStatus("Preparing physics floor");
     animationFrame = window.requestAnimationFrame(animate);
 
-    // Load WASM after renderer setup so the user sees the workspace loading state.
-    void JoltPhysicsWorld.create()
+    // Load the physics adapter only after the renderer is ready. This keeps
+    // the initial editor bundle smaller and lets the workspace show its loading state.
+    void import("./physics/jolt-world")
+      .then(({ JoltPhysicsWorld }) => JoltPhysicsWorld.create())
       .then((world) => {
         // The page may have started unloading while Jolt was being initialised.
         if (disposed) {
