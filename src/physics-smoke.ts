@@ -47,7 +47,12 @@ async function runPhysicsSmokeTest(): Promise<void> {
 
     console.info("[adapter-smoke] all bodies created");
     status.textContent = "Simulating three shape types…";
-    for (let step = 0; step < 240; step += 1) world.step();
+    for (let step = 0; step < 240; step += 1) {
+      world.step();
+      if ((step + 1) % 30 === 0) {
+        console.info(`[adapter-smoke] completed physics step ${step + 1}/240`);
+      }
+    }
     console.info("[adapter-smoke] simulation finished");
 
     status.textContent = "Reading sphere transform…";
