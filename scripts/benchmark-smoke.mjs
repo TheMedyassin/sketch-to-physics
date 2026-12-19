@@ -41,14 +41,25 @@ try {
   await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/benchmark.html`, { waitUntil: "networkidle" });
   await page.locator("#body-count").selectOption("100");
   await page.locator("#run").click();
+
   await page.waitForFunction(
-    () => document.querySelector("#progress")?.textContent?.includes("Comparison complete"),
+    () => {
+      const status = document.querySelector("#progress")?.textContent ?? "";
+      return status.includes("Comparison complete") || status.startsWith("Benchmark failed:");
+    },
+    null,
     { timeout: 120000 }
   );
 
+  const progress = await page.locator("#progress").textContent();
+  const log = await page.locator("#log").textContent();
+  if (!progress?.includes("Comparison complete")) {
+    throw new Error(`Benchmark did not complete.\nStatus: ${progress}\nBenchmark log: ${log}\nBrowser errors: ${pageErrors.join("\n")}`);
+  }
+
   const engines = await page.locator("#results tr td:first-child").allTextContents();
   if (engines.length !== 2 || !engines.includes("Rapier") || !engines.includes("Jolt")) {
-    throw new Error(`Expected Rapier and Jolt result rows, received: ${engines.join(", ")}`);
+    throw new Error(`Expected Rapier and Jolt result rows, received: ${engines.join(", ")}\nBenchmark log: ${log}`);
   }
   if (pageErrors.length > 0) {
     throw new Error(`Browser reported errors:\n${pageErrors.join("\n")}`);
@@ -56,6 +67,7 @@ try {
 
   console.log("Benchmark browser smoke test passed.");
   console.log("Both engines initialised and completed a 100-body simulation.");
+  console.log(`Final benchmark status: ${progress}`);
 } finally {
   if (browser) await browser.close();
   server.kill();
