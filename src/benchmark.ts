@@ -6,6 +6,7 @@ const countSelect = document.querySelector<HTMLSelectElement>("#body-count")!;
 const progress = document.querySelector<HTMLDivElement>("#progress")!;
 const resultsBody = document.querySelector<HTMLTableSectionElement>("#results")!;
 const ccdResultsBody = document.querySelector<HTMLTableSectionElement>("#ccd-results")!;
+const rampResultsBody = document.querySelector<HTMLTableSectionElement>("#ramp-results")!;
 const logElement = document.querySelector<HTMLDivElement>("#log")!;
 
 const FIXED_DT = 1 / 60;
@@ -52,6 +53,12 @@ type CcdResult = {
   engine: string;
   finalX: number;
   detected: boolean;
+};
+
+type RampResult = {
+  engine: string;
+  travel: number;
+  passed: boolean;
 };
 
 function log(message: string): void {
@@ -127,6 +134,20 @@ function renderCcdResults(results: CcdResult[]): void {
       row.append(cell);
     }
     ccdResultsBody.append(row);
+  }
+}
+
+function renderRampResults(results: RampResult[]): void {
+  rampResultsBody.replaceChildren();
+  for (const result of results) {
+    const row = document.createElement("tr");
+    const values = [result.engine, result.travel.toFixed(3), result.passed ? "PASS" : "FAIL"];
+    for (const value of values) {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.append(cell);
+    }
+    rampResultsBody.append(row);
   }
 }
 
@@ -288,7 +309,8 @@ function addJoltBox(
   motionType: number,
   layer: number,
   friction = 0.65,
-  restitution = 0.08
+  restitution = 0.08,
+  rotation = { x: 0, y: 0, z: 0, w: 1 }
 ): void {
   const Jolt = runtime.api;
   const extentVector = new Jolt.Vec3(halfExtents.x, halfExtents.y, halfExtents.z);
@@ -298,7 +320,7 @@ function addJoltBox(
   runtime.shapes.push(shape);
 
   const bodyPosition = new Jolt.RVec3(position.x, position.y, position.z);
-  const bodyRotation = new Jolt.Quat(0, 0, 0, 1);
+  const bodyRotation = new Jolt.Quat(rotation.x, rotation.y, rotation.z, rotation.w);
   const settings = new Jolt.BodyCreationSettings(
     shape,
     bodyPosition,
@@ -320,12 +342,15 @@ function addJoltBox(
 function addJoltDynamic(
   runtime: JoltRuntime,
   position: { x: number; y: number; z: number },
-  shapeIndex: number
-): void {
+  shapeIndex: number,
+  sphereRadius = 0.29,
+  friction = 0.65,
+  restitution = 0.08
+): any {
   const Jolt = runtime.api;
   let shape: any;
   if (shapeIndex === 0) {
-    shape = new Jolt.SphereShape(0.29, null);
+    shape = new Jolt.SphereShape(sphereRadius, null);
   } else if (shapeIndex === 1) {
     const extentVector = new Jolt.Vec3(0.29, 0.29, 0.29);
     shape = new Jolt.BoxShape(extentVector, 0.05, null);
@@ -347,13 +372,14 @@ function addJoltDynamic(
   );
   Jolt.destroy(bodyPosition);
   Jolt.destroy(bodyRotation);
-  settings.mFriction = 0.65;
-  settings.mRestitution = 0.08;
+  settings.mFriction = friction;
+  settings.mRestitution = restitution;
 
   const body = runtime.bodyInterface.CreateBody(settings);
   Jolt.destroy(settings);
   runtime.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_Activate);
   runtime.bodies.push(body);
+  return body;
 }
 
 function destroyJolt(runtime: JoltRuntime): void {
@@ -497,6 +523,70 @@ function runJoltCcd(runtime: JoltRuntime): CcdResult {
   };
 }
 
+function runRapierRamp(): RampResult {
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  world.timestep = FIXED_DT;
+
+  try {
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(12, 0.25, 12).setTranslation(0, -4, 0)
+    );
+
+    const angle = -0.3;
+    const rotation = { x: 0, y: 0, z: Math.sin(angle / 2), w: Math.cos(angle / 2) };
+    const ramp = world.createRigidBody(
+      RAPIER.RigidBodyDesc.fixed()
+        .setTranslation(0, 3, 0)
+        .setRotation(rotation)
+    );
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(4, 0.15, 2).setFriction(0.8).setRestitution(0),
+      ramp
+    );
+
+    const startX = -3;
+    const ball = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(startX, 4.3, 0)
+        .setCanSleep(false)
+    );
+    world.createCollider(RAPIER.ColliderDesc.ball(0.25).setFriction(0.8).setRestitution(0), ball);
+
+    for (let step = 0; step < 120; step += 1) world.step();
+
+    const travel = ball.translation().x - startX;
+    return { engine: "Rapier", travel, passed: travel > 2 };
+  } finally {
+    world.free();
+  }
+}
+
+function runJoltRamp(runtime: JoltRuntime): RampResult {
+  const Jolt = runtime.api;
+  addJoltBox(runtime, { x: 0, y: -4, z: 0 }, { x: 12, y: 0.25, z: 12 }, Jolt.EMotionType_Static, 0);
+  const angle = -0.3;
+  const rotation = { x: 0, y: 0, z: Math.sin(angle / 2), w: Math.cos(angle / 2) };
+  addJoltBox(
+    runtime,
+    { x: 0, y: 3, z: 0 },
+    { x: 4, y: 0.15, z: 2 },
+    Jolt.EMotionType_Static,
+    0,
+    0.8,
+    0,
+    rotation
+  );
+
+  const startX = -3;
+  const ball = addJoltDynamic(runtime, { x: startX, y: 4.3, z: 0 }, 0, 0.25, 0.8, 0);
+  for (let step = 0; step < 120; step += 1) runtime.physics.Step(FIXED_DT, 1);
+
+  const position = ball.GetPosition();
+  const travel = position.GetX() - startX;
+  Jolt.destroy(position);
+  return { engine: "Jolt", travel, passed: travel > 2 };
+}
+
 async function runComparison(): Promise<void> {
   runButton.disabled = true;
   resultsBody.innerHTML = "<tr><td colspan=\"7\">Running…</td></tr>";
@@ -553,6 +643,21 @@ async function runComparison(): Promise<void> {
     renderCcdResults(ccdResults);
     for (const result of ccdResults) {
       log(`${result.engine} CCD: ${result.detected ? "wall impact detected" : "projectile tunnelled"}, final X ${result.finalX.toFixed(3)} m.`);
+    }
+
+    setProgress("Testing ramp response…");
+    log("Ramp test: rolling a sphere down an inclined surface.");
+    const rampRuntime = await initialiseJolt();
+    const rampResults: RampResult[] = [];
+    try {
+      rampResults.push(runRapierRamp());
+      rampResults.push(runJoltRamp(rampRuntime));
+    } finally {
+      destroyJolt(rampRuntime);
+    }
+    renderRampResults(rampResults);
+    for (const result of rampResults) {
+      log(`${result.engine} ramp: travelled ${result.travel.toFixed(3)} m; ${result.passed ? "pass" : "insufficient movement"}.`);
     }
 
     setProgress("Comparison complete. Run it again to reverse engine order and check whether the result is consistent.");
