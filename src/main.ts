@@ -704,6 +704,17 @@ if (!WebGL.isWebGL2Available()) {
       event.preventDefault();
     }
 
+    function handleKeyboardShortcuts(event: KeyboardEvent): void {
+      if (event.key !== "Escape") return;
+      if (placementType) {
+        cancelPlacementMode();
+        setSceneStatus("Placement cancelled");
+      } else if (selectedBody) {
+        clearSelection();
+        setSceneStatus("Selection cleared");
+      }
+    }
+
     canvas.addEventListener("pointerdown", handlePointerDown);
     canvas.addEventListener("pointermove", handlePointerMove);
     canvas.addEventListener("pointerup", handlePointerEnd);
@@ -711,6 +722,7 @@ if (!WebGL.isWebGL2Available()) {
     canvas.addEventListener("click", handleCanvasClick);
     canvas.addEventListener("contextmenu", preventViewportContextMenu);
     canvas.addEventListener("wheel", handleWheel, { passive: false });
+    window.addEventListener("keydown", handleKeyboardShortcuts);
 
     const resizeObserver = new ResizeObserver(() => {
       const width = Math.max(1, viewport.clientWidth);
@@ -810,6 +822,7 @@ if (!WebGL.isWebGL2Available()) {
       canvas.removeEventListener("click", handleCanvasClick);
       canvas.removeEventListener("contextmenu", preventViewportContextMenu);
       canvas.removeEventListener("wheel", handleWheel);
+      window.removeEventListener("keydown", handleKeyboardShortcuts);
       cancelPlacementMode();
       clearSelection();
       transformControls?.dispose();
