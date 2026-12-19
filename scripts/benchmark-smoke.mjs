@@ -60,12 +60,36 @@ try {
   const page = await browser.newPage();
   console.log("[smoke] Browser page created.");
   page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("crash", () => pageErrors.push(`Browser page crashed during stage: ${stage}`));
   page.on("console", (message) => {
     const entry = `[${message.type()}] ${message.text()}`;
     browserMessages.push(entry);
     console.log(`[browser] ${entry}`);
     if (message.type() === "error") pageErrors.push(message.text());
   });
+
+  stage = "testing the Jolt physics adapter";
+  console.log("[smoke] Loading the Jolt adapter smoke page in a clean browser context.");
+  await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/physics-smoke.html`, { waitUntil: "networkidle" });
+  console.log("[smoke] Jolt adapter smoke page loaded.");
+  await page.waitForFunction(
+    () => {
+      const result = document.documentElement.dataset.testStatus;
+      return result === "pass" || result === "fail";
+    },
+    null,
+    { timeout: 20000 }
+  );
+
+  const adapterStatus = await page.locator("#status").textContent();
+  const adapterResults = await page.locator("#results").textContent();
+  if (!adapterStatus?.startsWith("PASS")) {
+    throw new Error(`Jolt adapter smoke test failed. Status: ${adapterStatus}\nResults: ${adapterResults}\nBrowser errors: ${pageErrors.join("\\n")}`);
+  }
+  if (pageErrors.length > 0) {
+    throw new Error(`Browser reported errors during the Jolt adapter smoke test:\n${pageErrors.join("\\n")}`);
+  }
+  console.log(`[smoke] Jolt adapter result: ${adapterStatus} ${adapterResults}`);
 
   stage = "loading benchmark page";
   await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/benchmark.html`, { waitUntil: "networkidle" });
@@ -167,27 +191,6 @@ try {
   console.log("Benchmark browser smoke test passed for 100, 250, 500, and 1000 bodies in two balanced-order runs each.");
   console.log("Both engines completed all contact-stack workloads, passed CCD, ramp, and moving-platform checks.");
 
-  stage = "testing the Jolt physics adapter";
-  console.log("[smoke] Loading the Jolt adapter smoke page.");
-  await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/physics-smoke.html`, { waitUntil: "networkidle" });
-  await page.waitForFunction(
-    () => {
-      const result = document.documentElement.dataset.testStatus;
-      return result === "pass" || result === "fail";
-    },
-    null,
-    { timeout: 20000 }
-  );
-
-  const adapterStatus = await page.locator("#status").textContent();
-  const adapterResults = await page.locator("#results").textContent();
-  if (!adapterStatus?.startsWith("PASS")) {
-    throw new Error(`Jolt adapter smoke test failed. Status: ${adapterStatus}\nResults: ${adapterResults}\nBrowser errors: ${pageErrors.join("\\n")}`);
-  }
-  if (pageErrors.length > 0) {
-    throw new Error(`Browser reported errors during the Jolt adapter smoke test:\n${pageErrors.join("\\n")}`);
-  }
-  console.log(`[smoke] Jolt adapter result: ${adapterStatus} ${adapterResults}`);
 } finally {
   // The connected Browser is only a client. Kill the BrowserServer to terminate
   // the Chromium process itself, rather than waiting on the client close handshake.
