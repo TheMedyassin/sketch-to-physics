@@ -38,14 +38,21 @@
         <section class="viewport-panel" aria-label="3D workspace">
           <div class="viewport-heading">
             <span class="viewport-title">Untitled experiment</span>
-            <span class="viewport-hint">RIGHT-DRAG ORBIT · MIDDLE-DRAG PAN · WHEEL ZOOM</span>
+            <span class="viewport-hint">LEFT-CLICK PLACE / SELECT · RIGHT-DRAG ORBIT · MIDDLE-DRAG PAN · WHEEL ZOOM</span>
           </div>
           <div class="viewport-toolbar" role="toolbar" aria-label="Experiment tools">
             <div class="toolbar-group" aria-label="Add an object">
               <span class="toolbar-caption">ADD</span>
-              <button class="tool-button" id="add-box" type="button" disabled>Box</button>
-              <button class="tool-button" id="add-sphere" type="button" disabled>Sphere</button>
-              <button class="tool-button" id="add-cylinder" type="button" disabled>Cylinder</button>
+              <button class="tool-button" id="add-box" type="button" aria-pressed="false" disabled>Box</button>
+              <button class="tool-button" id="add-sphere" type="button" aria-pressed="false" disabled>Sphere</button>
+              <button class="tool-button" id="add-cylinder" type="button" aria-pressed="false" disabled>Cylinder</button>
+            </div>
+            <div class="toolbar-group" aria-label="Edit selected object">
+              <span class="toolbar-caption">EDIT</span>
+              <button class="tool-button is-active" id="move-tool" type="button" aria-pressed="true" disabled>Move</button>
+              <button class="tool-button" id="rotate-tool" type="button" aria-pressed="false" disabled>Rotate</button>
+              <button class="tool-button" id="scale-tool" type="button" aria-pressed="false" disabled>Scale</button>
+              <button class="tool-button" id="delete-object" type="button" disabled>Delete</button>
             </div>
             <div class="toolbar-group simulation-tools" aria-label="Simulation controls">
               <span id="simulation-status" class="simulation-status">Paused · 0 objects</span>
