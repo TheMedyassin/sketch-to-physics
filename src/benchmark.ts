@@ -145,7 +145,7 @@ type JoltRuntime = {
   bodyInterface: any;
   bodies: any[];
   initMs: number;
-  ownedInterfaces: any[];
+  assertHandler: any;
 };
 
 async function initialiseJolt(): Promise<JoltRuntime> {
@@ -172,6 +172,9 @@ async function initialiseJolt(): Promise<JoltRuntime> {
   const broadPhaseInterface = new Jolt.BroadPhaseLayerInterfaceTable(2, 2);
   broadPhaseInterface.MapObjectToBroadPhaseLayer(0, broadStatic);
   broadPhaseInterface.MapObjectToBroadPhaseLayer(1, broadMoving);
+  // The table copies these value objects, so their wrappers can be released now.
+  Jolt.destroy(broadStatic);
+  Jolt.destroy(broadMoving);
 
   settings.mObjectLayerPairFilter = objectFilter;
   settings.mBroadPhaseLayerInterface = broadPhaseInterface;
@@ -192,8 +195,8 @@ async function initialiseJolt(): Promise<JoltRuntime> {
     bodyInterface: physics.GetPhysicsSystem().GetBodyInterface(),
     bodies: [],
     initMs: performance.now() - started,
-    // Jolt stores these interfaces as native references; keep their wrappers alive until physics is destroyed.
-    ownedInterfaces: [objectFilter, broadStatic, broadMoving, broadPhaseInterface, objectVsBroadPhaseFilter, assertFailed]
+    // JoltInterface takes ownership of the three filter interfaces from JoltSettings.
+    assertHandler
   };
 }
 
@@ -207,23 +210,28 @@ function addJoltBox(
   restitution = 0.08
 ): void {
   const Jolt = runtime.api;
-  const shape = new Jolt.BoxShape(
-    new Jolt.Vec3(halfExtents.x, halfExtents.y, halfExtents.z),
-    0.05,
-    null
-  );
+  const extentVector = new Jolt.Vec3(halfExtents.x, halfExtents.y, halfExtents.z);
+  const shape = new Jolt.BoxShape(extentVector, 0.05, null);
+  Jolt.destroy(extentVector);
+
+  const bodyPosition = new Jolt.RVec3(position.x, position.y, position.z);
+  const bodyRotation = new Jolt.Quat(0, 0, 0, 1);
   const settings = new Jolt.BodyCreationSettings(
     shape,
-    new Jolt.RVec3(position.x, position.y, position.z),
-    new Jolt.Quat(0, 0, 0, 1),
+    bodyPosition,
+    bodyRotation,
     motionType,
     layer
   );
+  Jolt.destroy(bodyPosition);
+  Jolt.destroy(bodyRotation);
   settings.mFriction = friction;
   settings.mRestitution = restitution;
+
+  // BodyCreationSettings now owns a shape reference.
+  shape.Release();
   const body = runtime.bodyInterface.CreateBody(settings);
   Jolt.destroy(settings);
-  Jolt.destroy(shape);
   runtime.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_Activate);
   runtime.bodies.push(body);
 }
@@ -238,23 +246,31 @@ function addJoltDynamic(
   if (shapeIndex === 0) {
     shape = new Jolt.SphereShape(0.29, null);
   } else if (shapeIndex === 1) {
-    shape = new Jolt.BoxShape(new Jolt.Vec3(0.29, 0.29, 0.29), 0.05, null);
+    const extentVector = new Jolt.Vec3(0.29, 0.29, 0.29);
+    shape = new Jolt.BoxShape(extentVector, 0.05, null);
+    Jolt.destroy(extentVector);
   } else {
     shape = new Jolt.CylinderShape(0.32, 0.27, 0.05, null);
   }
 
+  const bodyPosition = new Jolt.RVec3(position.x, position.y, position.z);
+  const bodyRotation = new Jolt.Quat(0, 0, 0, 1);
   const settings = new Jolt.BodyCreationSettings(
     shape,
-    new Jolt.RVec3(position.x, position.y, position.z),
-    new Jolt.Quat(0, 0, 0, 1),
+    bodyPosition,
+    bodyRotation,
     Jolt.EMotionType_Dynamic,
     1
   );
+  Jolt.destroy(bodyPosition);
+  Jolt.destroy(bodyRotation);
   settings.mFriction = 0.65;
   settings.mRestitution = 0.08;
+
+  // BodyCreationSettings now owns a shape reference.
+  shape.Release();
   const body = runtime.bodyInterface.CreateBody(settings);
   Jolt.destroy(settings);
-  Jolt.destroy(shape);
   runtime.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_Activate);
   runtime.bodies.push(body);
 }
@@ -264,14 +280,11 @@ function destroyJolt(runtime: JoltRuntime): void {
   for (const body of runtime.bodies) {
     const id = body.GetID();
     runtime.bodyInterface.RemoveBody(id);
+    // DestroyBody also releases the Embind body wrapper.
     runtime.bodyInterface.DestroyBody(id);
-    Jolt.destroy(body);
   }
   Jolt.destroy(runtime.physics);
-  for (let index = runtime.ownedInterfaces.length - 1; index >= 0; index -= 1) {
-    Jolt.destroy(runtime.ownedInterfaces[index]);
-  }
-  runtime.ownedInterfaces.length = 0;
+  Jolt.destroy(runtime.assertHandler);
 }
 
 async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
