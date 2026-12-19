@@ -1,11 +1,10 @@
-import { resolve } from "node:path";
 import { defineConfig } from "vite";
 
 export default defineConfig({
   base: "/sketch-to-physics/",
   input: {
-    main: resolve(process.cwd(), "index.html"),
-    benchmark: resolve(process.cwd(), "benchmark.html")
+    main: "index.html",
+    benchmark: "benchmark.html"
   },
   build: {
     target: "es2022",
