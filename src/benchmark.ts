@@ -630,6 +630,9 @@ function runRapierPlatform(): PlatformResult {
     );
     world.createCollider(RAPIER.ColliderDesc.ball(0.25).setFriction(0.95).setRestitution(0), ball);
 
+    // Let the sphere settle and establish a resting contact before the platform moves.
+    for (let step = 0; step < 30; step += 1) world.step();
+
     for (let step = 0; step < 120; step += 1) {
       const nextX = startX + (2 * (step + 1)) / 120;
       platform.setNextKinematicTranslation({ x: nextX, y: 0, z: 0 });
@@ -657,6 +660,9 @@ function runJoltPlatform(runtime: JoltRuntime): PlatformResult {
   );
   const ball = addJoltDynamic(runtime, { x: startX, y: 0.4, z: 0 }, 0, 0.25, 0.95, 0);
   const rotation = new Jolt.Quat(0, 0, 0, 1);
+
+  // Let the sphere settle and establish a resting contact before the platform moves.
+  for (let step = 0; step < 30; step += 1) runtime.physics.Step(FIXED_DT, 1);
 
   for (let step = 0; step < 120; step += 1) {
     const nextX = startX + (2 * (step + 1)) / 120;
