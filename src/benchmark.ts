@@ -9,7 +9,8 @@ const logElement = document.querySelector<HTMLDivElement>("#log")!;
 
 const FIXED_DT = 1 / 60;
 const WARMUP_STEPS = 60;
-const MEASURED_STEPS = 240;
+const SAMPLE_STEPS = 8;
+const MEASURED_SAMPLES = 30;
 let runNumber = 0;
 
 type Result = {
@@ -81,65 +82,81 @@ function renderResults(results: Result[]): void {
 }
 
 function makePositions(count: number): Array<{ x: number; y: number; z: number }> {
-  return Array.from({ length: count }, (_, index) => ({
-    x: ((index % 10) - 4.5) * 0.82,
-    y: 0.9 + Math.floor(index / 100) * 0.82,
-    z: ((Math.floor(index / 10) % 10) - 4.5) * 0.82
-  }));
+  // Four-layer stacks create repeatable body-to-body contacts instead of widely
+  // spaced objects that mostly fall independently onto the floor.
+  const columns = Math.ceil(Math.sqrt(count / 4));
+  const spacing = 0.66;
+
+  return Array.from({ length: count }, (_, index) => {
+    const layer = Math.floor(index / (columns * columns));
+    const column = index % columns;
+    const row = Math.floor(index / columns) % columns;
+    const stagger = layer % 2 === 0 ? -0.055 : 0.055;
+
+    return {
+      x: (column - (columns - 1) / 2) * spacing + stagger,
+      y: 0.95 + layer * 0.62,
+      z: (row - (columns - 1) / 2) * spacing - stagger
+    };
+  });
 }
 
 async function runRapier(count: number): Promise<Result> {
+  const buildStart = performance.now();
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = FIXED_DT;
   const bodies: RAPIER.RigidBody[] = [];
-  const buildStart = performance.now();
 
-  world.createCollider(
-    RAPIER.ColliderDesc.cuboid(12, 0.5, 12)
-      .setTranslation(0, -0.5, 0)
-      .setFriction(0.7)
-  );
-
-  const positions = makePositions(count);
-  positions.forEach((position, index) => {
-    const body = world.createRigidBody(
-      RAPIER.RigidBodyDesc.dynamic()
-        .setTranslation(position.x, position.y, position.z)
-        .setCanSleep(true)
+  try {
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(12, 0.5, 12)
+        .setTranslation(0, -0.5, 0)
+        .setFriction(0.7)
     );
 
-    const shape = index % 3;
-    let collider: RAPIER.ColliderDesc;
-    if (shape === 0) {
-      collider = RAPIER.ColliderDesc.ball(0.29);
-    } else if (shape === 1) {
-      collider = RAPIER.ColliderDesc.cuboid(0.29, 0.29, 0.29);
-    } else {
-      collider = RAPIER.ColliderDesc.cylinder(0.32, 0.27);
+    const positions = makePositions(count);
+    positions.forEach((position, index) => {
+      const body = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(position.x, position.y, position.z)
+          .setCanSleep(true)
+      );
+
+      const shape = index % 3;
+      let collider: RAPIER.ColliderDesc;
+      if (shape === 0) {
+        collider = RAPIER.ColliderDesc.ball(0.29);
+      } else if (shape === 1) {
+        collider = RAPIER.ColliderDesc.cuboid(0.29, 0.29, 0.29);
+      } else {
+        collider = RAPIER.ColliderDesc.cylinder(0.32, 0.27);
+      }
+      world.createCollider(collider.setFriction(0.65).setRestitution(0.08), body);
+      bodies.push(body);
+    });
+
+    const buildMs = performance.now() - buildStart;
+    for (let step = 0; step < WARMUP_STEPS; step += 1) world.step();
+
+    // Measure groups of steps to reduce timer quantisation. Percentiles are
+    // calculated from batch-average step times, not individual-step spikes.
+    const timings: number[] = [];
+    for (let sample = 0; sample < MEASURED_SAMPLES; sample += 1) {
+      const start = performance.now();
+      for (let step = 0; step < SAMPLE_STEPS; step += 1) world.step();
+      timings.push((performance.now() - start) / SAMPLE_STEPS);
     }
-    world.createCollider(collider.setFriction(0.65).setRestitution(0.08), body);
-    bodies.push(body);
-  });
 
-  const buildMs = performance.now() - buildStart;
-  for (let step = 0; step < WARMUP_STEPS; step += 1) world.step();
+    let escaped = 0;
+    for (const body of bodies) {
+      const y = body.translation().y;
+      if (!Number.isFinite(y) || y < -2) escaped += 1;
+    }
 
-  const timings: number[] = [];
-  for (let step = 0; step < MEASURED_STEPS; step += 1) {
-    const start = performance.now();
-    world.step();
-    timings.push(performance.now() - start);
+    return makeResult("Rapier", 0, buildMs, timings, escaped);
+  } finally {
+    world.free();
   }
-
-  console.info("[jolt] measured steps complete");
-  let escaped = 0;
-  for (const body of bodies) {
-    const y = body.translation().y;
-    if (!Number.isFinite(y) || y < -2) escaped += 1;
-  }
-
-  world.free();
-  return makeResult("Rapier", 0, buildMs, timings, escaped);
 }
 
 type JoltRuntime = {
@@ -325,12 +342,15 @@ async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
   for (let step = 0; step < WARMUP_STEPS; step += 1) runtime.physics.Step(FIXED_DT, 1);
   console.info("[jolt] warm-up complete");
 
+  // Measure groups of steps to reduce timer quantisation. Percentiles are
+  // calculated from batch-average step times, not individual-step spikes.
   const timings: number[] = [];
-  for (let step = 0; step < MEASURED_STEPS; step += 1) {
+  for (let sample = 0; sample < MEASURED_SAMPLES; sample += 1) {
     const start = performance.now();
-    runtime.physics.Step(FIXED_DT, 1);
-    timings.push(performance.now() - start);
+    for (let step = 0; step < SAMPLE_STEPS; step += 1) runtime.physics.Step(FIXED_DT, 1);
+    timings.push((performance.now() - start) / SAMPLE_STEPS);
   }
+  console.info("[jolt] measured steps complete");
 
   let escaped = 0;
   for (const body of runtime.bodies.slice(1)) {
