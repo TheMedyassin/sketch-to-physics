@@ -136,6 +136,16 @@ function setTransformButtonState(mode: TransformMode): void {
   }
 }
 
+function setTransformMode(mode: TransformMode): void {
+  currentTransformMode = mode;
+  transformControls?.setMode(mode);
+  if (workspaceCanvas) workspaceCanvas.dataset.transformMode = mode;
+  setTransformButtonState(mode);
+  if (selectedBody) {
+    setSceneStatus(`${selectedBody.type[0]!.toUpperCase()}${selectedBody.type.slice(1)} selected · ${mode}`);
+  }
+}
+
 function clearSelection(): void {
   if (selectedBody) {
     const material = selectedBody.mesh.material;
@@ -450,8 +460,139 @@ if (!WebGL.isWebGL2Available()) {
     // Navigation stays on the viewport: right-drag orbits, middle-drag pans,
     // and the wheel zooms. Left-click remains available for drawing and selection.
     const canvas = renderer.domElement;
+    workspaceCanvas = canvas;
+    canvas.dataset.objectCount = "0";
+    canvas.dataset.placementMode = "none";
+    canvas.dataset.transformMode = currentTransformMode;
+
     type ActivePointer = { id: number; button: number; x: number; y: number };
     let activePointer: ActivePointer | null = null;
+    let suppressCanvasClick = false;
+    let transformIsDragging = false;
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const placementPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const placementIntersection = new THREE.Vector3();
+
+    transformControls = new TransformControls(camera, canvas);
+    transformControls.setMode(currentTransformMode);
+    transformControls.setSize(0.85);
+    scene.add(transformControls.getHelper());
+    transformControls.addEventListener("dragging-changed", (event) => {
+      transformIsDragging = event.value;
+      if (event.value) {
+        suppressCanvasClick = true;
+        pauseSimulation();
+      }
+    });
+    transformControls.addEventListener("objectChange", () => {
+      if (!physicsWorld || !selectedBody) return;
+      const mesh = selectedBody.mesh;
+      physicsWorld.setTransform(selectedBody.handle, {
+        position: { x: mesh.position.x, y: mesh.position.y, z: mesh.position.z },
+        rotation: {
+          x: mesh.quaternion.x,
+          y: mesh.quaternion.y,
+          z: mesh.quaternion.z,
+          w: mesh.quaternion.w
+        }
+      });
+    });
+
+    function updatePointerRay(event: MouseEvent | PointerEvent): void {
+      const bounds = canvas.getBoundingClientRect();
+      if (bounds.width <= 0 || bounds.height <= 0) return;
+      pointer.x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;
+      pointer.y = -((event.clientY - bounds.top) / bounds.height) * 2 + 1;
+      camera.updateMatrixWorld();
+      raycaster.setFromCamera(pointer, camera);
+    }
+
+    function getPlacementPosition(event: MouseEvent | PointerEvent, type: ObjectType): THREE.Vector3 | null {
+      updatePointerRay(event);
+      if (!raycaster.ray.intersectPlane(placementPlane, placementIntersection)) return null;
+      if (Math.abs(placementIntersection.x) > 9.6 || Math.abs(placementIntersection.z) > 9.6) {
+        return null;
+      }
+      const centerHeight = makeShapeDefinition(type).centerHeight;
+      return new THREE.Vector3(placementIntersection.x, centerHeight, placementIntersection.z);
+    }
+
+    function updatePlacementPreview(event: PointerEvent): void {
+      if (!placementType || !placementPreview) return;
+      const position = getPlacementPosition(event, placementType);
+      placementPreview.visible = position !== null;
+      if (position) placementPreview.position.copy(position);
+    }
+
+    function setPlacementMode(type: ObjectType): void {
+      if (placementType === type) {
+        cancelPlacementMode();
+        setSceneStatus("Placement cancelled");
+        return;
+      }
+
+      cancelPlacementMode();
+      clearSelection();
+      pauseSimulation();
+      placementType = type;
+
+      const definition = makeShapeDefinition(type);
+      const material = new THREE.MeshStandardMaterial({
+        color: definition.color,
+        roughness: 0.82,
+        metalness: 0,
+        transparent: true,
+        opacity: 0.36,
+        depthWrite: false
+      });
+      placementPreview = new THREE.Mesh(definition.geometry, material);
+      placementPreview.castShadow = false;
+      placementPreview.receiveShadow = false;
+      placementPreview.renderOrder = 2;
+      placementPreview.position.set(0, definition.centerHeight, 0);
+      activeScene?.add(placementPreview);
+
+      canvas.dataset.placementMode = type;
+      setPlacementButtonState(type);
+      updateToolbar();
+      setSceneStatus(`Placing ${type} · move the pointer and click to place · Esc to cancel`);
+    }
+
+    function handleCanvasClick(event: MouseEvent): void {
+      if (event.button !== 0) return;
+      if (suppressCanvasClick) {
+        suppressCanvasClick = false;
+        return;
+      }
+      if (transformIsDragging) return;
+
+      if (placementType) {
+        const type = placementType;
+        const position = getPlacementPosition(event, type);
+        if (!position) {
+          setSceneStatus("Choose a position inside the workspace floor");
+          return;
+        }
+
+        const body = addShape(type, position);
+        cancelPlacementMode();
+        if (body) selectBody(body);
+        return;
+      }
+
+      updatePointerRay(event);
+      const hits = raycaster.intersectObjects(visibleBodies.map((body) => body.mesh), false);
+      if (hits.length > 0) {
+        const hitMesh = hits[0]!.object;
+        const body = visibleBodies.find((item) => item.mesh === hitMesh);
+        selectBody(body ?? null);
+      } else {
+        clearSelection();
+        setSceneStatus("No object selected");
+      }
+    }
 
     function lookAtCameraTarget(): void {
       camera.lookAt(cameraTarget);
@@ -471,6 +612,9 @@ if (!WebGL.isWebGL2Available()) {
     }
 
     function handlePointerMove(event: PointerEvent): void {
+      if (placementType && !activePointer) {
+        updatePlacementPreview(event);
+      }
       if (!activePointer || activePointer.id !== event.pointerId) return;
 
       const deltaX = event.clientX - activePointer.x;
@@ -539,6 +683,7 @@ if (!WebGL.isWebGL2Available()) {
     canvas.addEventListener("pointermove", handlePointerMove);
     canvas.addEventListener("pointerup", handlePointerEnd);
     canvas.addEventListener("pointercancel", handlePointerEnd);
+    canvas.addEventListener("click", handleCanvasClick);
     canvas.addEventListener("contextmenu", preventViewportContextMenu);
     canvas.addEventListener("wheel", handleWheel, { passive: false });
 
@@ -582,9 +727,13 @@ if (!WebGL.isWebGL2Available()) {
       renderer.render(scene, camera);
     }
 
-    addBoxButton.addEventListener("click", () => addShape("box"));
-    addSphereButton.addEventListener("click", () => addShape("sphere"));
-    addCylinderButton.addEventListener("click", () => addShape("cylinder"));
+    addBoxButton.addEventListener("click", () => setPlacementMode("box"));
+    addSphereButton.addEventListener("click", () => setPlacementMode("sphere"));
+    addCylinderButton.addEventListener("click", () => setPlacementMode("cylinder"));
+    moveButton.addEventListener("click", () => setTransformMode("translate"));
+    rotateButton.addEventListener("click", () => setTransformMode("rotate"));
+    scaleButton.addEventListener("click", () => setTransformMode("scale"));
+    deleteButton.addEventListener("click", deleteSelectedBody);
     runButton.addEventListener("click", startSimulation);
     pauseButton.addEventListener("click", pauseSimulation);
     clearButton.addEventListener("click", clearScene);
@@ -633,8 +782,14 @@ if (!WebGL.isWebGL2Available()) {
       canvas.removeEventListener("pointermove", handlePointerMove);
       canvas.removeEventListener("pointerup", handlePointerEnd);
       canvas.removeEventListener("pointercancel", handlePointerEnd);
+      canvas.removeEventListener("click", handleCanvasClick);
       canvas.removeEventListener("contextmenu", preventViewportContextMenu);
       canvas.removeEventListener("wheel", handleWheel);
+      cancelPlacementMode();
+      clearSelection();
+      transformControls?.dispose();
+      transformControls = null;
+      workspaceCanvas = null;
 
       if (physicsWorld) {
         physicsWorld.dispose();
