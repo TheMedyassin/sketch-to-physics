@@ -484,8 +484,8 @@ if (!WebGL.isWebGL2Available()) {
     transformControls.setSize(0.85);
     scene.add(transformControls.getHelper());
     transformControls.addEventListener("dragging-changed", (event) => {
-      transformIsDragging = event.value;
-      if (event.value) {
+      transformIsDragging = Boolean(event.value);
+      if (transformIsDragging) {
         suppressCanvasClick = true;
         pauseSimulation();
       } else if (currentTransformMode === "scale" && selectedBody && physicsWorld) {
