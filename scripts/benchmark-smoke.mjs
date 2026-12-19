@@ -54,7 +54,17 @@ try {
 
   stage = "launching Chromium";
   console.log("[smoke] Launching Chromium.");
-  browserServer = await chromium.launchServer({ headless: true, args: ["--no-sandbox"] });
+  browserServer = await chromium.launchServer({
+    headless: true,
+    args: [
+      "--no-sandbox",
+      "--enable-webgl",
+      "--ignore-gpu-blocklist",
+      "--use-gl=angle",
+      "--use-angle=swiftshader",
+      "--enable-unsafe-swiftshader"
+    ]
+  });
   browser = await chromium.connect(browserServer.wsEndpoint());
   stage = "creating browser page";
   const page = await browser.newPage();
@@ -195,7 +205,8 @@ try {
   console.log("[smoke] Loading the main 3D workspace.");
   await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/`, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(
-    () => document.querySelector("#engine-status")?.textContent === "Jolt physics ready",
+    () => document.querySelector("#engine-status")?.textContent === "Jolt physics ready"
+      && document.querySelector("#viewport canvas") !== null,
     null,
     { timeout: 20000 }
   );
