@@ -1,11 +1,11 @@
 import * as THREE from "three";
-import { WebGL } from "three/addons/capabilities/WebGL.js";
+import WebGL from "three/addons/capabilities/WebGL.js";
 import "./style.css";
 
 const viewport = document.querySelector<HTMLDivElement>("#viewport");
-const message = document.querySelector<HTMLDivElement>("#viewport-message");
+const message = document.querySelector<HTMLDivElement>("#viewport-message")!;
 
-if (!viewport || !message) {
+if (!viewport) {
   throw new Error("The workspace viewport could not be found.");
 }
 
