@@ -274,6 +274,7 @@ function addJoltDynamic(
   Jolt.destroy(settings);
   runtime.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_Activate);
   runtime.bodies.push(body);
+  runtime.shapes.push(shape);
 }
 
 function destroyJolt(runtime: JoltRuntime): void {
