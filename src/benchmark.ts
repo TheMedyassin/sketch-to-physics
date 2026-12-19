@@ -12,7 +12,7 @@ const logElement = document.querySelector<HTMLDivElement>("#log")!;
 
 const FIXED_DT = 1 / 60;
 const WARMUP_STEPS = 120;
-const SAMPLE_STEPS = 32;
+const SAMPLE_STEPS = 8;
 const MEASURED_SAMPLES = 30;
 let runNumber = 0;
 let rapierInitPromise: Promise<number> | null = null;
