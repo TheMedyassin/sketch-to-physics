@@ -131,6 +131,7 @@ async function runRapier(count: number): Promise<Result> {
     timings.push(performance.now() - start);
   }
 
+  console.info("[jolt] measured steps complete");
   let escaped = 0;
   for (const body of bodies) {
     const y = body.translation().y;
@@ -153,10 +154,16 @@ type JoltRuntime = {
 
 async function initialiseJolt(): Promise<JoltRuntime> {
   const started = performance.now();
+  console.info("[jolt] loading WASM module");
   const Jolt: any = await initJolt();
+  console.info("[jolt] WASM module ready");
   const settings = new Jolt.JoltSettings();
   // Use the single-threaded browser build: no SharedArrayBuffer or worker setup required.
   settings.mMaxWorkerThreads = 0;
+  // Capacity for the largest benchmark case (500 bodies) without Jolt's much larger defaults.
+  settings.mMaxBodies = 4096;
+  settings.mMaxBodyPairs = 16384;
+  settings.mMaxContactConstraints = 4096;
 
   const assertFailed = new Jolt.AssertFailedHandlerJS();
   assertFailed.OnAssertFailed = (expression: number, message: number, file: number, line: number) => {
@@ -189,7 +196,9 @@ async function initialiseJolt(): Promise<JoltRuntime> {
   );
   settings.mObjectVsBroadPhaseLayerFilter = objectVsBroadPhaseFilter;
 
+  console.info("[jolt] constructing physics interface");
   const physics = new Jolt.JoltInterface(settings);
+  console.info("[jolt] physics interface ready");
   Jolt.destroy(settings);
 
   return {
@@ -299,13 +308,22 @@ function destroyJolt(runtime: JoltRuntime): void {
 
 async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
   const buildStart = performance.now();
+  console.info("[jolt] creating floor body");
   addJoltBox(runtime, { x: 0, y: -0.5, z: 0 }, { x: 12, y: 0.5, z: 12 }, runtime.api.EMotionType_Static, 0, 0.7, 0.08);
+  console.info("[jolt] floor body ready");
 
   const positions = makePositions(count);
-  positions.forEach((position, index) => addJoltDynamic(runtime, position, index % 3));
+  positions.forEach((position, index) => {
+    addJoltDynamic(runtime, position, index % 3);
+    if ((index + 1) % 25 === 0 || index === positions.length - 1) {
+      console.info(`[jolt] created ${index + 1}/${positions.length} dynamic bodies`);
+    }
+  });
   const buildMs = performance.now() - buildStart;
 
+  console.info("[jolt] beginning warm-up steps");
   for (let step = 0; step < WARMUP_STEPS; step += 1) runtime.physics.Step(FIXED_DT, 1);
+  console.info("[jolt] warm-up complete");
 
   const timings: number[] = [];
   for (let step = 0; step < MEASURED_STEPS; step += 1) {
