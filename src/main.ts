@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import WebGL from "three/addons/capabilities/WebGL.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
-import type { PhysicsBodyHandle, PhysicsShape } from "./physics/jolt-world";
+import type { JoltPhysicsWorld, PhysicsBodyHandle, PhysicsShape } from "./physics/jolt-world";
 import "./style.css";
 
 function getRequiredElement<T extends HTMLElement>(selector: string): T {
