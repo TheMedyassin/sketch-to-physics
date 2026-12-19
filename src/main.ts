@@ -212,7 +212,8 @@ if (!WebGL.isWebGL2Available()) {
 
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 250);
     camera.position.set(8, 7, 10);
-    camera.lookAt(0, 0.5, 0);
+    const cameraTarget = new THREE.Vector3(0, 0.5, 0);
+    camera.lookAt(cameraTarget);
 
     // Low is the intentional default: no antialiasing, shadows, or
     // device-pixel-ratio scaling beyond 1. Higher quality remains opt-in.
@@ -243,6 +244,101 @@ if (!WebGL.isWebGL2Available()) {
     scene.add(axes);
 
     viewport.replaceChildren(renderer.domElement);
+
+    // Navigation stays on the viewport: right-drag orbits, middle-drag pans,
+    // and the wheel zooms. Left-click remains available for drawing and selection.
+    const canvas = renderer.domElement;
+    type ActivePointer = { id: number; button: number; x: number; y: number };
+    let activePointer: ActivePointer | null = null;
+
+    function lookAtCameraTarget(): void {
+      camera.lookAt(cameraTarget);
+      camera.updateMatrixWorld();
+    }
+
+    function handlePointerDown(event: PointerEvent): void {
+      if (event.button !== 1 && event.button !== 2) return;
+      event.preventDefault();
+      activePointer = {
+        id: event.pointerId,
+        button: event.button,
+        x: event.clientX,
+        y: event.clientY
+      };
+      canvas.setPointerCapture(event.pointerId);
+    }
+
+    function handlePointerMove(event: PointerEvent): void {
+      if (!activePointer || activePointer.id !== event.pointerId) return;
+
+      const deltaX = event.clientX - activePointer.x;
+      const deltaY = event.clientY - activePointer.y;
+
+      if (activePointer.button === 2) {
+        const offset = camera.position.clone().sub(cameraTarget);
+        const spherical = new THREE.Spherical().setFromVector3(offset);
+        spherical.theta -= deltaX * 0.006;
+        spherical.phi = THREE.MathUtils.clamp(
+          spherical.phi - deltaY * 0.006,
+          0.08,
+          Math.PI - 0.08
+        );
+        camera.position.copy(cameraTarget).add(
+          new THREE.Vector3().setFromSpherical(spherical)
+        );
+        lookAtCameraTarget();
+      } else if (activePointer.button === 1) {
+        const distance = camera.position.distanceTo(cameraTarget);
+        const viewportHeight = Math.max(1, viewport.clientHeight);
+        const worldUnitsPerPixel =
+          (2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / viewportHeight;
+        const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+        const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+        const pan = right
+          .multiplyScalar(-deltaX * worldUnitsPerPixel)
+          .add(up.multiplyScalar(deltaY * worldUnitsPerPixel));
+
+        camera.position.add(pan);
+        cameraTarget.add(pan);
+        lookAtCameraTarget();
+      }
+
+      activePointer.x = event.clientX;
+      activePointer.y = event.clientY;
+    }
+
+    function handlePointerEnd(event: PointerEvent): void {
+      if (!activePointer || activePointer.id !== event.pointerId) return;
+      if (canvas.hasPointerCapture(event.pointerId)) {
+        canvas.releasePointerCapture(event.pointerId);
+      }
+      activePointer = null;
+    }
+
+    function handleWheel(event: WheelEvent): void {
+      event.preventDefault();
+      const offset = camera.position.clone().sub(cameraTarget);
+      const currentDistance = offset.length();
+      const nextDistance = THREE.MathUtils.clamp(
+        currentDistance * Math.exp(event.deltaY * 0.001),
+        2.5,
+        70
+      );
+      offset.setLength(nextDistance);
+      camera.position.copy(cameraTarget).add(offset);
+      lookAtCameraTarget();
+    }
+
+    function preventViewportContextMenu(event: MouseEvent): void {
+      event.preventDefault();
+    }
+
+    canvas.addEventListener("pointerdown", handlePointerDown);
+    canvas.addEventListener("pointermove", handlePointerMove);
+    canvas.addEventListener("pointerup", handlePointerEnd);
+    canvas.addEventListener("pointercancel", handlePointerEnd);
+    canvas.addEventListener("contextmenu", preventViewportContextMenu);
+    canvas.addEventListener("wheel", handleWheel, { passive: false });
 
     const resizeObserver = new ResizeObserver(() => {
       const width = Math.max(1, viewport.clientWidth);
@@ -331,6 +427,12 @@ if (!WebGL.isWebGL2Available()) {
       disposed = true;
       window.cancelAnimationFrame(animationFrame);
       resizeObserver.disconnect();
+      canvas.removeEventListener("pointerdown", handlePointerDown);
+      canvas.removeEventListener("pointermove", handlePointerMove);
+      canvas.removeEventListener("pointerup", handlePointerEnd);
+      canvas.removeEventListener("pointercancel", handlePointerEnd);
+      canvas.removeEventListener("contextmenu", preventViewportContextMenu);
+      canvas.removeEventListener("wheel", handleWheel);
 
       if (physicsWorld) {
         physicsWorld.dispose();
