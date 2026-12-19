@@ -28,6 +28,8 @@ jobs:
           node-version: 26
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Type-check and build
