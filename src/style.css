@@ -151,7 +151,33 @@ h1 {
   font-size: 12px;
   font-weight: 700;
 }
+
+.quality-select {
+  max-width: 92px;
+  border: 0;
+  padding: 1px 14px 1px 0;
+  background: transparent;
+  color: #525c6e;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.quality-select:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+.quality-select option {
+  color: #25272d;
+  background: #fff;
+}
+
 .quality-dot { background: #d49a36; width: 6px; height: 6px; }
+.quality-control[data-quality="medium"] .quality-dot { background: #4382e8; }
+.quality-control[data-quality="high"] .quality-dot { background: #24a878; }
 
 .viewport-panel {
   overflow: hidden;
