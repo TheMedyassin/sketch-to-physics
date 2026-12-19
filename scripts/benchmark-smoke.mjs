@@ -191,6 +191,56 @@ try {
   console.log("Benchmark browser smoke test passed for 100, 250, 500, and 1000 bodies in two balanced-order runs each.");
   console.log("Both engines completed all contact-stack workloads, passed CCD, ramp, and moving-platform checks.");
 
+  stage = "testing the main workspace";
+  console.log("[smoke] Loading the main 3D workspace.");
+  await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/`, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(
+    () => document.querySelector("#engine-status")?.textContent === "Jolt physics ready",
+    null,
+    { timeout: 20000 }
+  );
+
+  const initialState = await page.locator("#simulation-status").textContent();
+  const initialCount = await page.locator("#body-count").textContent();
+  if (initialState !== "Paused · 0 objects" || initialCount !== "0 objects") {
+    throw new Error(`Workspace should start empty and paused. Received: ${initialState}; ${initialCount}`);
+  }
+
+  await page.locator("#add-box").click();
+  await page.locator("#add-sphere").click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "2 objects",
+    null,
+    { timeout: 5000 }
+  );
+
+  await page.locator("#run-simulation").click();
+  await page.waitForFunction(
+    () => document.querySelector("#simulation-status")?.textContent?.startsWith("Running"),
+    null,
+    { timeout: 5000 }
+  );
+  await delay(350);
+
+  await page.locator("#pause-simulation").click();
+  await page.waitForFunction(
+    () => document.querySelector("#simulation-status")?.textContent?.startsWith("Paused"),
+    null,
+    { timeout: 5000 }
+  );
+
+  await page.locator("#clear-scene").click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "0 objects",
+    null,
+    { timeout: 5000 }
+  );
+
+  if (pageErrors.length > 0) {
+    throw new Error(`Browser reported errors in the main workspace:\\n${pageErrors.join("\\n")}`);
+  }
+  console.log("[smoke] Main workspace passed: starts empty and paused, adds objects, runs, pauses, and clears.");
+
 } finally {
   // The connected Browser is only a client. Kill the BrowserServer to terminate
   // the Chromium process itself, rather than waiting on the client close handshake.
