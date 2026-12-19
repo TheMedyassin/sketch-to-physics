@@ -255,6 +255,7 @@ function addJoltDynamic(
     shape = new Jolt.CylinderShape(0.32, 0.27, 0.05, null);
   }
   shape.AddRef();
+  runtime.shapes.push(shape);
 
   const bodyPosition = new Jolt.RVec3(position.x, position.y, position.z);
   const bodyRotation = new Jolt.Quat(0, 0, 0, 1);
@@ -265,8 +266,6 @@ function addJoltDynamic(
     Jolt.EMotionType_Dynamic,
     1
   );
-  // BodyCreationSettings now holds its own reference to the shape.
-  shape.Release();
   Jolt.destroy(bodyPosition);
   Jolt.destroy(bodyRotation);
   settings.mFriction = 0.65;
@@ -288,7 +287,7 @@ function destroyJolt(runtime: JoltRuntime): void {
   }
   runtime.bodies.length = 0;
 
-  // Hold each caller-owned RefTarget reference until every body using it is gone.
+  // Hold caller-owned RefTarget references until every body using them is gone.
   for (const shape of runtime.shapes) shape.Release();
   runtime.shapes.length = 0;
 
