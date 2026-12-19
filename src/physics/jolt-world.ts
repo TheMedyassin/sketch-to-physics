@@ -63,7 +63,7 @@ export class JoltPhysicsWorld {
   private readonly bodyInterface: any;
   private readonly assertionHandler: any;
   private readonly bodies = new Map<PhysicsBodyHandle, any>();
-  private readonly shapes: any[] = [];
+  private readonly bodyShapes = new Map<PhysicsBodyHandle, any>();
   private nextHandle = 1;
   private disposed = false;
 
@@ -177,6 +177,9 @@ export class JoltPhysicsWorld {
       settings.mAllowSleeping = options.allowSleeping ?? true;
 
       body = this.bodyInterface.CreateBody(settings);
+    } catch (error) {
+      shape.Release();
+      throw error;
     } finally {
       this.Jolt.destroy(bodyPosition);
       this.Jolt.destroy(bodyRotation);
@@ -184,11 +187,13 @@ export class JoltPhysicsWorld {
     }
 
     if (!body) {
+      shape.Release();
       throw new Error("Jolt could not create the requested rigid body.");
     }
 
     const handle = this.nextHandle++;
     this.bodies.set(handle, body);
+    this.bodyShapes.set(handle, shape);
     const activation = motionType === "static"
       ? this.Jolt.EActivation_DontActivate
       : this.Jolt.EActivation_Activate;
@@ -238,6 +243,9 @@ export class JoltPhysicsWorld {
     this.bodyInterface.RemoveBody(id);
     this.bodyInterface.DestroyBody(id);
     this.bodies.delete(handle);
+    const shape = this.bodyShapes.get(handle);
+    shape?.Release();
+    this.bodyShapes.delete(handle);
   }
 
   dispose(): void {
@@ -250,10 +258,9 @@ export class JoltPhysicsWorld {
     }
     this.bodies.clear();
 
-    // Shapes retain their own references until every dependent body has
-    // been removed and destroyed.
-    for (const shape of this.shapes) shape.Release();
-    this.shapes.length = 0;
+    // Release each shape only after its dependent body has been destroyed.
+    for (const shape of this.bodyShapes.values()) shape.Release();
+    this.bodyShapes.clear();
 
     this.Jolt.destroy(this.physics);
     this.Jolt.destroy(this.assertionHandler);
@@ -293,7 +300,6 @@ export class JoltPhysicsWorld {
     }
 
     shape.AddRef();
-    this.shapes.push(shape);
     return shape;
   }
 
