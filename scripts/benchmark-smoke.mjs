@@ -308,7 +308,60 @@ try {
   console.log("[smoke] View navigation passed: left-click remains free, right-drag orbits, middle-drag pans, and the wheel zooms.");
 
   await page.locator("#add-box").click();
+  if (await viewportCanvas.getAttribute("data-placement-mode") !== "box") {
+    throw new Error("Selecting Box should enter click-to-place mode.");
+  }
+  await page.mouse.move(centerX + 65, centerY + 55);
+  await page.mouse.click(centerX + 65, centerY + 55);
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "1 object"
+      && document.querySelector("#viewport canvas")?.dataset.selectedBody,
+    null,
+    { timeout: 5000 }
+  );
+
+  const firstSelectedBody = await viewportCanvas.getAttribute("data-selected-body");
+  if (!firstSelectedBody || await viewportCanvas.getAttribute("data-placement-mode") !== "none") {
+    throw new Error("Placing an object should select it and leave placement mode.");
+  }
+
+  await page.locator("#rotate-tool").click();
+  if (await viewportCanvas.getAttribute("data-transform-mode") !== "rotate") {
+    throw new Error("Rotate tool did not activate for the selected object.");
+  }
+  await page.locator("#scale-tool").click();
+  if (await viewportCanvas.getAttribute("data-transform-mode") !== "scale") {
+    throw new Error("Scale tool did not activate for the selected object.");
+  }
+  await page.locator("#move-tool").click();
+  if (await viewportCanvas.getAttribute("data-transform-mode") !== "translate") {
+    throw new Error("Move tool did not activate for the selected object.");
+  }
+
   await page.locator("#add-sphere").click();
+  if (await viewportCanvas.getAttribute("data-placement-mode") !== "sphere") {
+    throw new Error("Selecting Sphere should enter click-to-place mode.");
+  }
+  await page.mouse.move(centerX + 150, centerY + 65);
+  await page.mouse.click(centerX + 150, centerY + 65);
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "2 objects"
+      && document.querySelector("#viewport canvas")?.dataset.selectedBody,
+    null,
+    { timeout: 5000 }
+  );
+
+  await page.locator("#delete-object").click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "1 object"
+      && !document.querySelector("#viewport canvas")?.dataset.selectedBody,
+    null,
+    { timeout: 5000 }
+  );
+
+  await page.locator("#add-sphere").click();
+  await page.mouse.move(centerX + 230, centerY + 80);
+  await page.mouse.click(centerX + 230, centerY + 80);
   await page.waitForFunction(
     () => document.querySelector("#body-count")?.textContent === "2 objects",
     null,
@@ -340,7 +393,7 @@ try {
   if (pageErrors.length > 0) {
     throw new Error(`Browser reported errors in the main workspace:\\n${pageErrors.join("\\n")}`);
   }
-  console.log("[smoke] Main workspace passed: starts empty and paused, adds objects, runs, pauses, and clears.");
+  console.log("[smoke] Main workspace passed: click-to-place, selection, transform-mode switching, deletion, run, pause, and clear.");
 
 } finally {
   // The connected Browser is only a client. Kill the BrowserServer to terminate
