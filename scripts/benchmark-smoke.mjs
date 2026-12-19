@@ -217,6 +217,49 @@ try {
     throw new Error(`Workspace should start empty and paused. Received: ${initialState}; ${initialCount}`);
   }
 
+  const viewportCanvas = page.locator("#viewport canvas");
+  const canvasBounds = await viewportCanvas.boundingBox();
+  if (!canvasBounds) throw new Error("The workspace canvas has no visible bounds.");
+  const centerX = canvasBounds.x + canvasBounds.width / 2;
+  const centerY = canvasBounds.y + canvasBounds.height / 2;
+
+  const beforeLeftClick = await viewportCanvas.screenshot();
+  await page.mouse.click(centerX, centerY);
+  await delay(50);
+  const afterLeftClick = await viewportCanvas.screenshot();
+  if (!beforeLeftClick.equals(afterLeftClick)) {
+    throw new Error("A normal left-click should not move the camera.");
+  }
+
+  await page.mouse.move(centerX, centerY);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(centerX + 75, centerY + 32, { steps: 5 });
+  await page.mouse.up({ button: "right" });
+  await delay(50);
+  const afterOrbit = await viewportCanvas.screenshot();
+  if (afterLeftClick.equals(afterOrbit)) {
+    throw new Error("Right-drag did not change the camera view.");
+  }
+
+  await page.mouse.move(centerX, centerY);
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.move(centerX + 55, centerY + 24, { steps: 5 });
+  await page.mouse.up({ button: "middle" });
+  await delay(50);
+  const afterPan = await viewportCanvas.screenshot();
+  if (afterOrbit.equals(afterPan)) {
+    throw new Error("Middle-drag did not pan the camera view.");
+  }
+
+  await page.mouse.move(centerX, centerY);
+  await page.mouse.wheel(0, 160);
+  await delay(50);
+  const afterZoom = await viewportCanvas.screenshot();
+  if (afterPan.equals(afterZoom)) {
+    throw new Error("Mouse-wheel input did not zoom the camera view.");
+  }
+  console.log("[smoke] View navigation passed: left-click remains free, right-drag orbits, middle-drag pans, and the wheel zooms.");
+
   await page.locator("#add-box").click();
   await page.locator("#add-sphere").click();
   await page.waitForFunction(
