@@ -824,9 +824,8 @@ function runJoltPlatform(runtime: JoltRuntime): PlatformResult {
   }
 
   Jolt.destroy(rotation);
-  const position = ball.GetPosition();
-  const travel = position.GetX() - startX;
-  Jolt.destroy(position);
+  const positionView = ball.GetPosition();
+  const travel = positionView.GetX() - startX;
   return { engine: "Jolt", travel, passed: travel > 0.4 };
 }
 
