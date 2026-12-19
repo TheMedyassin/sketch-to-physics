@@ -96,6 +96,14 @@ try {
       throw new Error(`Bodies escaped the test floor at ${bodyCount} bodies: ${JSON.stringify(escaped)}`);
     }
     console.log(`[smoke] ${bodyCount}-body results: ${JSON.stringify(rows)}`);
+
+    const ccdRows = await page.locator("#ccd-results tr").evaluateAll((elements) =>
+      elements.map((row) => Array.from(row.children, (cell) => cell.textContent?.trim() ?? ""))
+    );
+    if (ccdRows.length !== 2 || ccdRows.some((row) => row[2] !== "PASS")) {
+      throw new Error(`CCD wall-impact test failed: ${JSON.stringify(ccdRows)}`);
+    }
+    console.log(`[smoke] CCD results after ${bodyCount} bodies: ${JSON.stringify(ccdRows)}`);
   }
 
   if (pageErrors.length > 0) {
