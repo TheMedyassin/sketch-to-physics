@@ -75,7 +75,9 @@ export class JoltPhysicsWorld {
   }
 
   static async create(): Promise<JoltPhysicsWorld> {
+    console.info("[jolt-adapter] loading WASM module");
     const Jolt = await initJolt();
+    console.info("[jolt-adapter] WASM module ready");
     const settings = new Jolt.JoltSettings();
 
     // The editor currently uses a single-threaded WASM build. This avoids a
@@ -85,6 +87,7 @@ export class JoltPhysicsWorld {
     settings.mMaxBodies = MAX_BODY_COUNT;
     settings.mMaxBodyPairs = MAX_BODY_PAIRS;
     settings.mMaxContactConstraints = MAX_CONTACT_CONSTRAINTS;
+    console.info("[jolt-adapter] settings created");
 
     const assertionHandler = new Jolt.AssertFailedHandlerJS();
     assertionHandler.OnAssertFailed = (
@@ -120,9 +123,12 @@ export class JoltPhysicsWorld {
       2
     );
     settings.mObjectVsBroadPhaseLayerFilter = objectVsBroadPhaseFilter;
+    console.info("[jolt-adapter] collision filters configured");
 
     try {
+      console.info("[jolt-adapter] constructing physics interface");
       const physics = new Jolt.JoltInterface(settings);
+      console.info("[jolt-adapter] physics interface ready");
       Jolt.destroy(settings);
       return new JoltPhysicsWorld(Jolt, physics, assertionHandler);
     } catch (error) {
@@ -141,7 +147,9 @@ export class JoltPhysicsWorld {
       throw new TypeError("Body rotation must contain finite x, y, z, and w values.");
     }
 
+    console.info("[jolt-adapter] creating body shape");
     const shape = this.createShape(options.shape);
+    console.info("[jolt-adapter] body shape ready");
     const motionType = options.motionType ?? "dynamic";
     const joltMotionType = motionType === "static"
       ? this.Jolt.EMotionType_Static
@@ -176,7 +184,9 @@ export class JoltPhysicsWorld {
       settings.mRestitution = options.restitution ?? 0.05;
       settings.mAllowSleeping = options.allowSleeping ?? true;
 
+      console.info("[jolt-adapter] calling CreateBody");
       body = this.bodyInterface.CreateBody(settings);
+      console.info("[jolt-adapter] CreateBody returned");
     } finally {
       this.Jolt.destroy(bodyPosition);
       this.Jolt.destroy(bodyRotation);
@@ -192,7 +202,9 @@ export class JoltPhysicsWorld {
     const activation = motionType === "static"
       ? this.Jolt.EActivation_DontActivate
       : this.Jolt.EActivation_Activate;
+    console.info("[jolt-adapter] adding body to world");
     this.bodyInterface.AddBody(body.GetID(), activation);
+    console.info("[jolt-adapter] body added");
     return handle;
   }
 
