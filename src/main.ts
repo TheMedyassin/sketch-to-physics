@@ -239,6 +239,10 @@ function startSimulation(): void {
   updateToolbar();
 }
 
+function getObjectCenterHeight(type: ObjectType): number {
+  return type === "box" ? 0.3 : 0.32;
+}
+
 function makeShapeDefinition(type: ObjectType): {
   shape: PhysicsShape;
   geometry: THREE.BufferGeometry;
@@ -540,7 +544,7 @@ if (!WebGL.isWebGL2Available()) {
       if (Math.abs(placementIntersection.x) > 9.6 || Math.abs(placementIntersection.z) > 9.6) {
         return null;
       }
-      const centerHeight = makeShapeDefinition(type).centerHeight;
+      const centerHeight = getObjectCenterHeight(type);
       return new THREE.Vector3(placementIntersection.x, centerHeight, placementIntersection.z);
     }
 
