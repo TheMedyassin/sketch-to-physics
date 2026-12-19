@@ -265,6 +265,15 @@ try {
   console.log("[smoke] Graphics quality passed: Low is the startup default; Medium and High apply only after selection; Low restores cleanly.");
 
   const viewportCanvas = page.locator("#viewport canvas");
+  await page.locator("#add-cylinder").click();
+  if (await viewportCanvas.getAttribute("data-placement-mode") !== "cylinder") {
+    throw new Error("Cylinder button did not enter placement mode.");
+  }
+  await page.keyboard.press("Escape");
+  if (await viewportCanvas.getAttribute("data-placement-mode") !== "none") {
+    throw new Error("Escape did not cancel object placement.");
+  }
+
   const canvasBounds = await viewportCanvas.boundingBox();
   if (!canvasBounds) throw new Error("The workspace canvas has no visible bounds.");
   const centerX = canvasBounds.x + canvasBounds.width / 2;
