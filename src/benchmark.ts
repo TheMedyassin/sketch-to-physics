@@ -547,12 +547,11 @@ async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
   const traceByBody = new Map<number, EscapeTracePoint[]>();
   const inspectPositions = (step: number) => {
     for (const index of traceIndices) {
-      const position = dynamicBodies[index]!.GetPosition();
-      const point = { step, x: position.GetX(), y: position.GetY(), z: position.GetZ() };
+      const positionView = dynamicBodies[index]!.GetPosition();
+      const point = { step, x: positionView.GetX(), y: positionView.GetY(), z: positionView.GetZ() };
       const trace = traceByBody.get(index) ?? [];
       trace.push(point);
       traceByBody.set(index, trace);
-      runtime.api.destroy(position);
     }
   };
 
@@ -575,16 +574,15 @@ async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
   console.info("[jolt] measured steps complete");
 
   const escapedDetails: EscapeDetail[] = [];
-  const Jolt = runtime.api;
   dynamicBodies.forEach((body, index) => {
-    const position = body.GetPosition();
-    const velocity = body.GetLinearVelocity();
-    const x = position.GetX();
-    const y = position.GetY();
-    const z = position.GetZ();
-    const vx = velocity.GetX();
-    const vy = velocity.GetY();
-    const vz = velocity.GetZ();
+    const positionView = body.GetPosition();
+    const x = positionView.GetX();
+    const y = positionView.GetY();
+    const z = positionView.GetZ();
+    const velocityView = body.GetLinearVelocity();
+    const vx = velocityView.GetX();
+    const vy = velocityView.GetY();
+    const vz = velocityView.GetZ();
 
     if (isEscapedPosition(x, y, z)) {
       escapedDetails.push({
@@ -613,8 +611,6 @@ async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
           }))
       });
     }
-    Jolt.destroy(position);
-    Jolt.destroy(velocity);
   });
 
   return makeResult("Jolt", runtime.initMs, buildMs, timings, escapedDetails.length, escapedDetails);
@@ -692,9 +688,8 @@ function runJoltCcd(runtime: JoltRuntime): CcdResult {
 
   for (let step = 0; step < 8; step += 1) runtime.physics.Step(FIXED_DT, 1);
 
-  const position = body.GetPosition();
-  const finalX = position.GetX();
-  Jolt.destroy(position);
+  const positionView = body.GetPosition();
+  const finalX = positionView.GetX();
   return {
     engine: "Jolt",
     finalX,
@@ -760,9 +755,8 @@ function runJoltRamp(runtime: JoltRuntime): RampResult {
   const ball = addJoltDynamic(runtime, { x: startX, y: 4.3, z: 0 }, 0, 0.25, 0.8, 0);
   for (let step = 0; step < 120; step += 1) runtime.physics.Step(FIXED_DT, 1);
 
-  const position = ball.GetPosition();
-  const travel = position.GetX() - startX;
-  Jolt.destroy(position);
+  const positionView = ball.GetPosition();
+  const travel = positionView.GetX() - startX;
   return { engine: "Jolt", travel, passed: travel > 2 };
 }
 
