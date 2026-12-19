@@ -484,11 +484,36 @@ if (!WebGL.isWebGL2Available()) {
       if (event.value) {
         suppressCanvasClick = true;
         pauseSimulation();
+      } else if (currentTransformMode === "scale" && selectedBody && physicsWorld) {
+        const scale = selectedBody.mesh.scale;
+        try {
+          physicsWorld.setScale(selectedBody.handle, { x: scale.x, y: scale.y, z: scale.z });
+          setSceneStatus(`${selectedBody.type[0]!.toUpperCase()}${selectedBody.type.slice(1)} scale updated`);
+        } catch (error) {
+          console.error("Unable to update the object's physics scale:", error);
+          setSceneStatus("That scale is not supported by the physics body");
+        }
       }
     });
     transformControls.addEventListener("objectChange", () => {
       if (!physicsWorld || !selectedBody) return;
       const mesh = selectedBody.mesh;
+      if (currentTransformMode === "scale") {
+        const clampScale = (value: number) => THREE.MathUtils.clamp(value, 0.1, 5);
+        if (selectedBody.type === "sphere") {
+          const uniformScale = clampScale(Math.max(mesh.scale.x, mesh.scale.y, mesh.scale.z));
+          mesh.scale.setScalar(uniformScale);
+        } else if (selectedBody.type === "cylinder") {
+          const radialScale = clampScale(Math.max(mesh.scale.x, mesh.scale.z));
+          mesh.scale.set(radialScale, clampScale(mesh.scale.y), radialScale);
+        } else {
+          mesh.scale.set(
+            clampScale(mesh.scale.x),
+            clampScale(mesh.scale.y),
+            clampScale(mesh.scale.z)
+          );
+        }
+      }
       physicsWorld.setTransform(selectedBody.handle, {
         position: { x: mesh.position.x, y: mesh.position.y, z: mesh.position.z },
         rotation: {
