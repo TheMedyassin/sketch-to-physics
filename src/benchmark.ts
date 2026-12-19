@@ -11,7 +11,7 @@ const platformResultsBody = document.querySelector<HTMLTableSectionElement>("#pl
 const logElement = document.querySelector<HTMLDivElement>("#log")!;
 
 const FIXED_DT = 1 / 60;
-const WARMUP_STEPS = 60;
+const WARMUP_STEPS = 120;
 const SAMPLE_STEPS = 8;
 const MEASURED_SAMPLES = 30;
 let runNumber = 0;
@@ -186,7 +186,7 @@ function makePositions(count: number): Array<{ x: number; y: number; z: number }
 
     return {
       x: (column - (columns - 1) / 2) * spacing + stagger,
-      y: 0.95 + layer * 0.62,
+      y: 0.95 + layer * 0.68,
       z: (row - (columns - 1) / 2) * spacing - stagger
     };
   });
@@ -270,8 +270,8 @@ async function initialiseJolt(): Promise<JoltRuntime> {
   settings.mMaxWorkerThreads = 0;
   // Capacity for the largest benchmark case (500 bodies) without Jolt's much larger defaults.
   settings.mMaxBodies = 4096;
-  settings.mMaxBodyPairs = 16384;
-  settings.mMaxContactConstraints = 4096;
+  settings.mMaxBodyPairs = 32768;
+  settings.mMaxContactConstraints = 8192;
 
   const assertFailed = new Jolt.AssertFailedHandlerJS();
   assertFailed.OnAssertFailed = (expression: number, message: number, file: number, line: number) => {
