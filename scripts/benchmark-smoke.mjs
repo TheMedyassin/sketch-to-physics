@@ -13,6 +13,7 @@ server.stdout.on("data", (chunk) => { serverOutput += chunk.toString(); });
 server.stderr.on("data", (chunk) => { serverOutput += chunk.toString(); });
 
 let browser;
+let browserServer;
 const browserMessages = [];
 const pageErrors = [];
 let stage = "starting preview server";
@@ -36,7 +37,8 @@ try {
 
   stage = "launching Chromium";
   console.log("[smoke] Launching Chromium.");
-  browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+  browserServer = await chromium.launchServer({ headless: true, args: ["--no-sandbox"] });
+  browser = await chromium.connect(browserServer.wsEndpoint());
   stage = "creating browser page";
   const page = await browser.newPage();
   console.log("[smoke] Browser page created.");
@@ -84,6 +86,8 @@ try {
   console.log("Both engines initialised and completed a 100-body simulation.");
   console.log(`Final benchmark status: ${progress}`);
 } finally {
-  if (browser) await browser.close();
-  server.kill();
+  // The connected Browser is only a client. Kill the BrowserServer to terminate
+  // the Chromium process itself, rather than waiting on the client close handshake.
+  if (browserServer) await browserServer.kill();
+  if (server.exitCode === null) server.kill();
 }
