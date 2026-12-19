@@ -38,12 +38,12 @@ The release workflow is the authoritative verification path. It type-checks and 
 - Camera orbit, pan and zoom.
 - Object placement, selection, transform-mode switching, deletion, run, pause and clear.
 
-The last completed release workflow before this audit was run #124. The audit changes must pass a fresh workflow before they are considered verified.
+The audit changes were verified by [GitHub Actions run #126](https://github.com/TheMedyassin/sketch-to-physics/actions/runs/50532441930), on commit `4c15b35225f93da7a5d3542e279d4206ce2e3cab`. Type-checking, the production build, the full Chromium browser suite, artifact upload and GitHub Pages deployment all completed successfully.
 
 ## Remaining engineering work
 
 - **Reproducible installs:** the repository still has no `package-lock.json`, so CI currently uses `npm install`. Generate and commit a lockfile from a working npm environment, then switch CI and the README to `npm ci`.
 - **Gizmo integration:** the browser suite verifies mode selection and adapter transforms, but does not yet drag each visible Move/Rotate/Scale axis and assert the resulting world-space values. Keep this as a manual cross-browser check until reliable pointer-driven coverage is added.
 - **Device performance:** compare the graphics presets on integrated GPUs and mobile hardware before changing the Low default. High currently raises pixel density and shadow-map quality; it does not switch on MSAA.
-- **Bundle warnings:** the production build reports large Three.js and benchmark bundles, plus a browser-externalisation warning originating from the Jolt compatibility package. The editor bundle is about 579 kB raw / 145 kB gzip; the benchmark bundle is larger because it includes both engines. Review code splitting separately rather than hiding the warning with a larger size threshold.
+- **Bundle warnings:** the latest build still reports a browser-externalisation warning from `jolt-physics/wasm-compat` for `node:module`, and Vite reports large chunks. Current output: editor bundle about 580 kB raw / 145 kB gzip; Jolt compatibility chunk about 3.58 MB raw / 955 kB gzip; benchmark bundle about 4.35 MB raw / 1.67 MB gzip. The browser tests confirm the compatibility chunk works in Chromium, but its size and the externalisation notice remain worth investigating. Review code splitting separately rather than hiding the warning with a larger size threshold.
 - **Third-party audit:** dependency versions are pinned at the top level, but without a lockfile transitive versions are not fixed. Run dependency/security checks once the lockfile is committed.
