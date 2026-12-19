@@ -64,6 +64,7 @@ export class JoltPhysicsWorld {
   private readonly assertionHandler: any;
   private readonly bodies = new Map<PhysicsBodyHandle, any>();
   private readonly bodyShapes = new Map<PhysicsBodyHandle, any>();
+  private readonly baseBodyShapes = new Map<PhysicsBodyHandle, any>();
   private nextHandle = 1;
   private disposed = false;
 
@@ -192,8 +193,13 @@ export class JoltPhysicsWorld {
     }
 
     const handle = this.nextHandle++;
+    // Keep separate references to the unscaled base shape and the current
+    // shape installed on the body. Transform edits can then replace the scaled
+    // wrapper without accumulating nested scale wrappers.
+    shape.AddRef();
     this.bodies.set(handle, body);
     this.bodyShapes.set(handle, shape);
+    this.baseBodyShapes.set(handle, shape);
     const activation = motionType === "static"
       ? this.Jolt.EActivation_DontActivate
       : this.Jolt.EActivation_Activate;
@@ -261,6 +267,43 @@ export class JoltPhysicsWorld {
     }
   }
 
+  setScale(handle: PhysicsBodyHandle, scale: Vector3Like): void {
+    this.assertUsable();
+    const body = this.bodies.get(handle);
+    const baseShape = this.baseBodyShapes.get(handle);
+    if (!body || !baseShape) throw new Error(`Unknown physics body handle: ${handle}`);
+
+    assertFiniteVector(scale, "Body scale");
+    assertPositive(scale.x, "Body scale x");
+    assertPositive(scale.y, "Body scale y");
+    assertPositive(scale.z, "Body scale z");
+    if (Math.max(scale.x, scale.y, scale.z) > 5) {
+      throw new RangeError("Body scale cannot exceed 5 on any axis.");
+    }
+
+    const scaleVector = new this.Jolt.Vec3(scale.x, scale.y, scale.z);
+    let scaledShape: any;
+    try {
+      scaledShape = new this.Jolt.ScaledShape(baseShape, scaleVector);
+      scaledShape.AddRef();
+      this.bodyInterface.SetShape(
+        body.GetID(),
+        scaledShape,
+        true,
+        this.Jolt.EActivation_Activate
+      );
+    } catch (error) {
+      if (scaledShape) scaledShape.Release();
+      throw error;
+    } finally {
+      this.Jolt.destroy(scaleVector);
+    }
+
+    const previousShape = this.bodyShapes.get(handle);
+    this.bodyShapes.set(handle, scaledShape);
+    previousShape?.Release();
+  }
+
   step(fixedDeltaSeconds = DEFAULT_FIXED_STEP): void {
     this.assertUsable();
     if (!Number.isFinite(fixedDeltaSeconds) || fixedDeltaSeconds <= 0 || fixedDeltaSeconds > 0.1) {
@@ -279,8 +322,11 @@ export class JoltPhysicsWorld {
     this.bodyInterface.DestroyBody(id);
     this.bodies.delete(handle);
     const shape = this.bodyShapes.get(handle);
+    const baseShape = this.baseBodyShapes.get(handle);
     shape?.Release();
+    baseShape?.Release();
     this.bodyShapes.delete(handle);
+    this.baseBodyShapes.delete(handle);
   }
 
   dispose(): void {
@@ -293,9 +339,12 @@ export class JoltPhysicsWorld {
     }
     this.bodies.clear();
 
-    // Release each shape only after its dependent body has been destroyed.
+    // Release both current scaled shapes and the retained primitive base
+    // shapes only after every dependent body has been destroyed.
     for (const shape of this.bodyShapes.values()) shape.Release();
     this.bodyShapes.clear();
+    for (const shape of this.baseBodyShapes.values()) shape.Release();
+    this.baseBodyShapes.clear();
 
     this.Jolt.destroy(this.physics);
     this.Jolt.destroy(this.assertionHandler);
