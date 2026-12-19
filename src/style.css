@@ -209,6 +209,7 @@ h1 {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 16px;
   min-height: 62px;
   padding: 10px 16px;
@@ -259,6 +260,18 @@ h1 {
 .tool-button.primary:hover:not(:disabled) {
   border-color: #174ce8;
   background: #174ce8;
+}
+
+.tool-button.is-active:not(:disabled) {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: #fff;
+}
+
+.viewport-canvas[data-placement-mode="box"],
+.viewport-canvas[data-placement-mode="sphere"],
+.viewport-canvas[data-placement-mode="cylinder"] {
+  cursor: crosshair;
 }
 
 .tool-button:disabled {
