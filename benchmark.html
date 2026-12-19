@@ -56,11 +56,11 @@
         <h2>Results</h2>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Engine</th><th>Init (ms)</th><th>Build (ms)</th><th>Batch p50 / step (ms)</th><th>Batch p95 / step (ms)</th><th>Mean / step (ms)</th><th>Escaped</th></tr></thead>
+            <thead><tr><th>Engine</th><th>WASM init (ms)</th><th>World build (ms)</th><th>Batch p50 / step (ms)</th><th>Batch p95 / step (ms)</th><th>Mean / step (ms)</th><th>Escaped</th></tr></thead>
             <tbody id="results"><tr><td colspan="7">No benchmark run yet.</td></tr></tbody>
           </table>
         </div>
-        <p class="note">After a warm-up, each timing sample averages eight physics steps to reduce browser timer rounding. The p50 and p95 values describe those batch averages, not individual-step spikes. “Escaped” counts bodies found well below the floor or with invalid coordinates. Repeat runs and test more scenarios before drawing conclusions.</p>
+        <p class="note">Module startup is cached after the first load; world-build time includes physics-system setup and body creation. After a warm-up, each timing sample averages eight physics steps to reduce browser timer rounding. The p50 and p95 values describe those batch averages, not individual-step spikes. “Escaped” counts bodies found well below the floor or with invalid coordinates. Repeat runs and test more scenarios before drawing conclusions.</p>
       </section>
 
       <section class="panel">
