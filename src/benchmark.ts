@@ -145,6 +145,7 @@ type JoltRuntime = {
   bodyInterface: any;
   bodies: any[];
   initMs: number;
+  ownedInterfaces: any[];
 };
 
 async function initialiseJolt(): Promise<JoltRuntime> {
@@ -155,6 +156,7 @@ async function initialiseJolt(): Promise<JoltRuntime> {
 
   const objectFilter = new Jolt.ObjectLayerPairFilterTable(2);
   objectFilter.EnableCollision(0, 1);
+  objectFilter.EnableCollision(1, 0);
   objectFilter.EnableCollision(1, 1);
 
   const broadStatic = new Jolt.BroadPhaseLayer(0);
@@ -172,6 +174,14 @@ async function initialiseJolt(): Promise<JoltRuntime> {
     2
   );
 
+  const objectVsBroadPhaseFilter = new Jolt.ObjectVsBroadPhaseLayerFilterTable(
+    settings.mBroadPhaseLayerInterface,
+    2,
+    settings.mObjectLayerPairFilter,
+    2
+  );
+  settings.mObjectVsBroadPhaseLayerFilter = objectVsBroadPhaseFilter;
+
   const physics = new Jolt.JoltInterface(settings);
   Jolt.destroy(settings);
 
@@ -180,7 +190,9 @@ async function initialiseJolt(): Promise<JoltRuntime> {
     physics,
     bodyInterface: physics.GetPhysicsSystem().GetBodyInterface(),
     bodies: [],
-    initMs: performance.now() - started
+    initMs: performance.now() - started,
+    // Jolt stores these interfaces as native references; keep their wrappers alive until physics is destroyed.
+    ownedInterfaces: [objectFilter, broadStatic, broadMoving, broadPhaseInterface, objectVsBroadPhaseFilter]
   };
 }
 
@@ -255,6 +267,10 @@ function destroyJolt(runtime: JoltRuntime): void {
     Jolt.destroy(body);
   }
   Jolt.destroy(runtime.physics);
+  for (let index = runtime.ownedInterfaces.length - 1; index >= 0; index -= 1) {
+    Jolt.destroy(runtime.ownedInterfaces[index]);
+  }
+  runtime.ownedInterfaces.length = 0;
 }
 
 async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
