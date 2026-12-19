@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f4f6fa" />
+    <meta name="description" content="A repeatable browser benchmark comparing two 3D physics engines." />
+    <title>Physics Engine Benchmark — Drawn to Motion</title>
+    <style>
+      :root { color-scheme: light; font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #25272d; background: #f4f6fa; }
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 32px 20px 60px; }
+      main { width: min(920px, 100%); margin: 0 auto; }
+      a { color: #245bff; }
+      h1 { margin: 8px 0; font-size: clamp(28px, 5vw, 42px); letter-spacing: -.04em; }
+      p { line-height: 1.6; color: #626b79; }
+      .eyebrow { color: #245bff; font-size: 11px; font-weight: 800; letter-spacing: .14em; }
+      .panel { margin-top: 24px; padding: 22px; border: 1px solid #dfe4ec; border-radius: 16px; background: white; }
+      .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; }
+      label { display: grid; gap: 7px; color: #626b79; font-size: 12px; font-weight: 700; }
+      select, button { min-height: 42px; border: 1px solid #cbd3df; border-radius: 9px; padding: 0 13px; font: inherit; background: white; color: #25272d; }
+      button { border-color: #245bff; background: #245bff; color: white; font-weight: 700; cursor: pointer; }
+      button:disabled { opacity: .55; cursor: wait; }
+      #progress { min-height: 24px; margin-top: 16px; font-size: 13px; color: #626b79; }
+      .table-wrap { overflow-x: auto; }
+      table { width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap; }
+      th, td { padding: 11px 10px; text-align: right; border-bottom: 1px solid #edf0f4; font-variant-numeric: tabular-nums; }
+      th:first-child, td:first-child { text-align: left; }
+      th { color: #626b79; font-size: 11px; letter-spacing: .05em; }
+      #log { max-height: 220px; overflow: auto; padding: 12px; border-radius: 9px; background: #f4f6fa; color: #46505f; font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; }
+      .note { font-size: 12px; }
+      .back { display: inline-block; margin-top: 28px; text-decoration: none; font-size: 13px; font-weight: 700; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="eyebrow">DRAWN TO MOTION · ENGINE EVALUATION</p>
+      <h1>Physics engine benchmark</h1>
+      <p>This page runs the same simple 3D rigid-body workload against Rapier and Jolt in your browser. It is separate from the main workspace; neither engine has been selected for the product yet.</p>
+
+      <section class="panel">
+        <div class="controls">
+          <label>Dynamic bodies
+            <select id="body-count">
+              <option value="100">100 bodies</option>
+              <option value="250" selected>250 bodies</option>
+              <option value="500">500 bodies</option>
+            </select>
+          </label>
+          <button id="run" type="button">Run comparison</button>
+        </div>
+        <div id="progress" role="status" aria-live="polite">Ready. Close other heavy tabs and keep this page in the foreground for a more useful result.</div>
+      </section>
+
+      <section class="panel">
+        <h2>Results</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Engine</th><th>Init (ms)</th><th>Build (ms)</th><th>Step p50 (ms)</th><th>Step p95 (ms)</th><th>Mean (ms)</th><th>Escaped</th></tr></thead>
+            <tbody id="results"><tr><td colspan="7">No benchmark run yet.</td></tr></tbody>
+          </table>
+        </div>
+        <p class="note">Step timings are measured after a warm-up. “Escaped” counts bodies found well below the floor or with invalid coordinates after the run. This is a practical comparison, not a universal ranking.</p>
+      </section>
+
+      <section class="panel">
+        <h2>Run log</h2>
+        <div id="log">The benchmark will report progress and any engine errors here.</div>
+      </section>
+      <a class="back" href="./">← Back to Drawn to Motion</a>
+    </main>
+    <script type="module" src="/src/benchmark.ts"></script>
+  </body>
+</html>
