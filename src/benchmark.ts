@@ -240,6 +240,10 @@ async function runRapier(count: number): Promise<Result> {
     );
 
     const positions = makePositions(count);
+    const edgeExtent = Math.max(...positions.flatMap((position) => [Math.abs(position.x), Math.abs(position.z)]));
+    const traceIndices = positions.flatMap((position, index) =>
+      Math.abs(position.x) >= edgeExtent - 0.001 || Math.abs(position.z) >= edgeExtent - 0.001 ? [index] : []
+    );
     positions.forEach((position, index) => {
       const body = world.createRigidBody(
         RAPIER.RigidBodyDesc.dynamic()
@@ -266,21 +270,17 @@ async function runRapier(count: number): Promise<Result> {
     // calculated from batch-average step times, not individual-step spikes.
     const traceByBody = new Map<number, EscapeTracePoint[]>();
     const inspectPositions = (step: number) => {
-      bodies.forEach((body, index) => {
-        const position = body.translation();
-        if (Math.abs(position.x) > 4 || Math.abs(position.z) > 4 || position.y < -0.75) {
-          const trace = traceByBody.get(index) ?? [];
-          if (trace.length < 12) {
-            trace.push({ step, x: position.x, y: position.y, z: position.z });
-            traceByBody.set(index, trace);
-          }
-        }
-      });
+      for (const index of traceIndices) {
+        const position = bodies[index]!.translation();
+        const trace = traceByBody.get(index) ?? [];
+        trace.push({ step, x: position.x, y: position.y, z: position.z });
+        traceByBody.set(index, trace);
+      }
     };
 
     for (let step = 0; step < WARMUP_STEPS; step += 1) {
       world.step();
-      if ((step + 1) % 30 === 0) inspectPositions(step + 1);
+      if ((step + 1) % 6 === 0) inspectPositions(step + 1);
     }
 
     const timings: number[] = [];
@@ -496,6 +496,10 @@ async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
   console.info("[jolt] floor body ready");
 
   const positions = makePositions(count);
+  const edgeExtent = Math.max(...positions.flatMap((position) => [Math.abs(position.x), Math.abs(position.z)]));
+  const traceIndices = positions.flatMap((position, index) =>
+    Math.abs(position.x) >= edgeExtent - 0.001 || Math.abs(position.z) >= edgeExtent - 0.001 ? [index] : []
+  );
   positions.forEach((position, index) => {
     addJoltDynamic(runtime, position, index % 3);
     if ((index + 1) % 25 === 0 || index === positions.length - 1) {
@@ -507,26 +511,20 @@ async function runJolt(count: number, runtime: JoltRuntime): Promise<Result> {
   const dynamicBodies = runtime.bodies.slice(1);
   const traceByBody = new Map<number, EscapeTracePoint[]>();
   const inspectPositions = (step: number) => {
-    dynamicBodies.forEach((body, index) => {
-      const position = body.GetPosition();
-      const x = position.GetX();
-      const y = position.GetY();
-      const z = position.GetZ();
-      if (Math.abs(x) > 4 || Math.abs(z) > 4 || y < -0.75) {
-        const trace = traceByBody.get(index) ?? [];
-        if (trace.length < 12) {
-          trace.push({ step, x, y, z });
-          traceByBody.set(index, trace);
-        }
-      }
+    for (const index of traceIndices) {
+      const position = dynamicBodies[index]!.GetPosition();
+      const point = { step, x: position.GetX(), y: position.GetY(), z: position.GetZ() };
+      const trace = traceByBody.get(index) ?? [];
+      trace.push(point);
+      traceByBody.set(index, trace);
       runtime.api.destroy(position);
-    });
+    }
   };
 
   console.info("[jolt] beginning warm-up steps");
   for (let step = 0; step < WARMUP_STEPS; step += 1) {
     runtime.physics.Step(FIXED_DT, 1);
-    if ((step + 1) % 30 === 0) inspectPositions(step + 1);
+    if ((step + 1) % 6 === 0) inspectPositions(step + 1);
   }
   console.info("[jolt] warm-up complete");
 
