@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import WebGL from "three/addons/capabilities/WebGL.js";
+import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { JoltPhysicsWorld, type PhysicsBodyHandle, type PhysicsShape } from "./physics/jolt-world";
 import "./style.css";
 
@@ -24,21 +25,44 @@ const addCylinderButton = getRequiredElement<HTMLButtonElement>("#add-cylinder")
 const runButton = getRequiredElement<HTMLButtonElement>("#run-simulation");
 const pauseButton = getRequiredElement<HTMLButtonElement>("#pause-simulation");
 const clearButton = getRequiredElement<HTMLButtonElement>("#clear-scene");
+const moveButton = getRequiredElement<HTMLButtonElement>("#move-tool");
+const rotateButton = getRequiredElement<HTMLButtonElement>("#rotate-tool");
+const scaleButton = getRequiredElement<HTMLButtonElement>("#scale-tool");
+const deleteButton = getRequiredElement<HTMLButtonElement>("#delete-object");
 const graphicsQualitySelect = getRequiredElement<HTMLSelectElement>("#graphics-quality");
 
 const addButtons = [addBoxButton, addSphereButton, addCylinderButton];
-const allToolbarButtons = [...addButtons, runButton, pauseButton, clearButton, graphicsQualitySelect];
+const transformButtons = [moveButton, rotateButton, scaleButton];
+const allToolbarButtons = [
+  ...addButtons,
+  ...transformButtons,
+  runButton,
+  pauseButton,
+  clearButton,
+  deleteButton,
+  graphicsQualitySelect
+];
 
 const FIXED_STEP = 1 / 60;
 const MAX_FRAME_DELTA = 0.1;
 const MAX_SUBSTEPS_PER_FRAME = 5;
 
+type ObjectType = "box" | "sphere" | "cylinder";
+type TransformMode = "translate" | "rotate" | "scale";
+
 type VisibleBody = {
   handle: PhysicsBodyHandle;
   mesh: THREE.Mesh;
+  type: ObjectType;
 };
 
 let physicsWorld: JoltPhysicsWorld | null = null;
+let workspaceCanvas: HTMLCanvasElement | null = null;
+let transformControls: TransformControls | null = null;
+let placementType: ObjectType | null = null;
+let placementPreview: THREE.Mesh | null = null;
+let selectedBody: VisibleBody | null = null;
+let currentTransformMode: TransformMode = "translate";
 let running = false;
 let disposed = false;
 let accumulator = 0;
@@ -73,14 +97,119 @@ function updateBodyCount(): void {
   const count = visibleBodies.length;
   bodyCountLabel.textContent = `${count} ${count === 1 ? "object" : "objects"}`;
   simulationStatus.textContent = `${running ? "Running" : "Paused"} · ${count} ${count === 1 ? "object" : "objects"}`;
+  if (workspaceCanvas) workspaceCanvas.dataset.objectCount = String(count);
 }
 
 function updateToolbar(): void {
   const ready = physicsWorld !== null;
   addButtons.forEach((button) => { button.disabled = !ready; });
-  runButton.disabled = !ready || running || visibleBodies.length === 0;
+  transformButtons.forEach((button) => { button.disabled = !ready || selectedBody === null; });
+  runButton.disabled = !ready || running || visibleBodies.length === 0 || placementType !== null;
   pauseButton.disabled = !ready || !running;
   clearButton.disabled = !ready || visibleBodies.length === 0;
+  deleteButton.disabled = !ready || selectedBody === null;
+}
+
+function setPlacementButtonState(type: ObjectType | null): void {
+  const entries: Array<[HTMLButtonElement, ObjectType]> = [
+    [addBoxButton, "box"],
+    [addSphereButton, "sphere"],
+    [addCylinderButton, "cylinder"]
+  ];
+  for (const [button, buttonType] of entries) {
+    const active = type === buttonType;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+}
+
+function setTransformButtonState(mode: TransformMode): void {
+  const entries: Array<[HTMLButtonElement, TransformMode]> = [
+    [moveButton, "translate"],
+    [rotateButton, "rotate"],
+    [scaleButton, "scale"]
+  ];
+  for (const [button, buttonMode] of entries) {
+    const active = mode === buttonMode;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+}
+
+function clearSelection(): void {
+  if (selectedBody) {
+    const material = selectedBody.mesh.material;
+    const materials = Array.isArray(material) ? material : [material];
+    for (const item of materials) {
+      if (item instanceof THREE.MeshStandardMaterial) {
+        item.emissive.setHex(0x000000);
+        item.emissiveIntensity = 0;
+      }
+    }
+  }
+
+  transformControls?.detach();
+  selectedBody = null;
+  if (workspaceCanvas) delete workspaceCanvas.dataset.selectedBody;
+  updateToolbar();
+}
+
+function selectBody(body: VisibleBody | null): void {
+  if (selectedBody === body) return;
+  clearSelection();
+  if (!body) return;
+
+  selectedBody = body;
+  const material = body.mesh.material;
+  const materials = Array.isArray(material) ? material : [material];
+  for (const item of materials) {
+    if (item instanceof THREE.MeshStandardMaterial) {
+      item.emissive.setHex(0x245bff);
+      item.emissiveIntensity = 0.18;
+    }
+  }
+
+  transformControls?.attach(body.mesh);
+  if (workspaceCanvas) workspaceCanvas.dataset.selectedBody = String(body.handle);
+  updateToolbar();
+  setSceneStatus(`${body.type[0]!.toUpperCase()}${body.type.slice(1)} selected · ${currentTransformMode}`);
+}
+
+function disposeMesh(mesh: THREE.Mesh): void {
+  mesh.geometry.dispose();
+  const material = mesh.material;
+  if (Array.isArray(material)) {
+    material.forEach((item) => item.dispose());
+  } else {
+    material.dispose();
+  }
+}
+
+function cancelPlacementMode(): void {
+  placementType = null;
+  setPlacementButtonState(null);
+  if (placementPreview && activeScene) {
+    activeScene.remove(placementPreview);
+    disposeMesh(placementPreview);
+  }
+  placementPreview = null;
+  if (workspaceCanvas) workspaceCanvas.dataset.placementMode = "none";
+  updateToolbar();
+}
+
+function deleteSelectedBody(): void {
+  if (!physicsWorld || !activeScene || !selectedBody) return;
+  pauseSimulation();
+  const body = selectedBody;
+  clearSelection();
+  physicsWorld.removeBody(body.handle);
+  activeScene.remove(body.mesh);
+  disposeMesh(body.mesh);
+  const index = visibleBodies.indexOf(body);
+  if (index >= 0) visibleBodies.splice(index, 1);
+  updateBodyCount();
+  updateToolbar();
+  setSceneStatus("Object deleted");
 }
 
 function pauseSimulation(): void {
@@ -100,85 +229,85 @@ function startSimulation(): void {
   updateToolbar();
 }
 
-function makeSpawnPosition(index: number): { x: number; y: number; z: number } {
-  const column = index % 4;
-  const row = Math.floor(index / 4) % 4;
-  const layer = Math.floor(index / 16);
+function makeShapeDefinition(type: ObjectType): {
+  shape: PhysicsShape;
+  geometry: THREE.BufferGeometry;
+  color: number;
+  centerHeight: number;
+} {
+  if (type === "box") {
+    return {
+      shape: { type: "box", halfExtents: { x: 0.3, y: 0.3, z: 0.3 } },
+      geometry: new THREE.BoxGeometry(0.6, 0.6, 0.6),
+      color: 0x245bff,
+      centerHeight: 0.3
+    };
+  }
+  if (type === "sphere") {
+    return {
+      shape: { type: "sphere", radius: 0.32 },
+      geometry: new THREE.SphereGeometry(0.32, 20, 16),
+      color: 0x25272d,
+      centerHeight: 0.32
+    };
+  }
   return {
-    x: (column - 1.5) * 1.1,
-    y: 2.2 + layer * 0.9,
-    z: (row - 1.5) * 1.1
+    shape: { type: "cylinder", halfHeight: 0.32, radius: 0.29 },
+    geometry: new THREE.CylinderGeometry(0.29, 0.29, 0.64, 20),
+    color: 0xffffff,
+    centerHeight: 0.32
   };
 }
 
-function addShape(type: "box" | "sphere" | "cylinder"): void {
-  if (!physicsWorld || !activeScene) return;
+function addShape(type: ObjectType, position: THREE.Vector3): VisibleBody | null {
+  if (!physicsWorld || !activeScene) return null;
 
-  // Changes to the scene always pause the simulation before editing.
+  // Any edit pauses the simulation before changing the physics world.
   pauseSimulation();
 
-  const position = makeSpawnPosition(visibleBodies.length);
-  let shape: PhysicsShape;
-  let geometry: THREE.BufferGeometry;
-  let color: number;
-
-  if (type === "box") {
-    shape = { type: "box", halfExtents: { x: 0.3, y: 0.3, z: 0.3 } };
-    geometry = new THREE.BoxGeometry(0.6, 0.6, 0.6);
-    color = 0x245bff;
-  } else if (type === "sphere") {
-    shape = { type: "sphere", radius: 0.32 };
-    geometry = new THREE.SphereGeometry(0.32, 16, 12);
-    color = 0x25272d;
-  } else {
-    shape = { type: "cylinder", halfHeight: 0.32, radius: 0.29 };
-    geometry = new THREE.CylinderGeometry(0.29, 0.29, 0.64, 16);
-    color = 0xffffff;
-  }
-
+  const definition = makeShapeDefinition(type);
   const material = new THREE.MeshStandardMaterial({
-    color,
+    color: definition.color,
     roughness: 0.82,
     metalness: 0
   });
-  const mesh = new THREE.Mesh(geometry, material);
+  const mesh = new THREE.Mesh(definition.geometry, material);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
-  mesh.position.set(position.x, position.y, position.z);
+  mesh.position.copy(position);
 
   try {
     const handle = physicsWorld.createBody({
-      shape,
-      position,
+      shape: definition.shape,
+      position: { x: position.x, y: position.y, z: position.z },
       friction: 0.68,
       restitution: 0.02
     });
+    const body: VisibleBody = { handle, mesh, type };
     activeScene.add(mesh);
-    visibleBodies.push({ handle, mesh });
+    visibleBodies.push(body);
     updateBodyCount();
     updateToolbar();
+    setSceneStatus(`${type[0]!.toUpperCase()}${type.slice(1)} placed · click to select`);
+    return body;
   } catch (error) {
-    geometry.dispose();
-    material.dispose();
+    disposeMesh(mesh);
     console.error("Unable to add a physics object:", error);
     setSceneStatus("Could not create that object");
+    return null;
   }
 }
 
 function clearScene(): void {
   if (!physicsWorld || !activeScene) return;
   pauseSimulation();
+  cancelPlacementMode();
+  clearSelection();
 
   for (const body of visibleBodies) {
     physicsWorld.removeBody(body.handle);
     activeScene.remove(body.mesh);
-    body.mesh.geometry.dispose();
-    const material = body.mesh.material;
-    if (Array.isArray(material)) {
-      material.forEach((item) => item.dispose());
-    } else {
-      material.dispose();
-    }
+    disposeMesh(body.mesh);
   }
   visibleBodies.length = 0;
   updateBodyCount();
