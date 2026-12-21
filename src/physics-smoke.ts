@@ -48,10 +48,56 @@ async function runPhysicsSmokeTest(): Promise<void> {
       restitution: 0
     });
 
-    // Allow each primitive to settle before checking transform and scale edits.
+    const platform = world.createBody({
+      shape: { type: "box", halfExtents: { x: 1, y: 0.1, z: 1 } },
+      position: { x: 4, y: 1, z: 0 },
+      motionType: "static",
+      friction: 0.7,
+      restitution: 0
+    });
+    const platformBall = world.createBody({
+      shape: { type: "sphere", radius: 0.25 },
+      position: { x: 4, y: 2, z: 0 },
+      friction: 0.7,
+      restitution: 0
+    });
+    const rampAngle = Math.PI / 10;
+    const ramp = world.createBody({
+      shape: { type: "box", halfExtents: { x: 1.6, y: 0.12, z: 0.55 } },
+      position: { x: -4, y: 0.62, z: 0 },
+      rotation: { x: 0, y: 0, z: Math.sin(rampAngle / 2), w: Math.cos(rampAngle / 2) },
+      motionType: "static",
+      friction: 0.7,
+      restitution: 0
+    });
+
+    // Allow the dynamic bodies to settle before checking edits and static surfaces.
     status.textContent = "Simulating three shape types…";
     for (let step = 0; step < 240; step += 1) {
       world.step();
+    }
+
+    status.textContent = "Checking static platforms, ramps and platform contact…";
+    if (world.readMotionType(platform) !== "static" || world.readMotionType(ramp) !== "static") {
+      throw new Error("Platforms and ramps must be native static Jolt bodies.");
+    }
+    const platformTransform = world.readTransform(platform);
+    const rampTransform = world.readTransform(ramp);
+    const platformBallTransform = world.readTransform(platformBall);
+    if (Math.abs(platformTransform.position.y - 1) > 0.001
+      || Math.abs(rampTransform.position.y - 0.62) > 0.001) {
+      throw new Error("A static platform or ramp moved during simulation.");
+    }
+    if (platformBallTransform.position.y < 1.32 || platformBallTransform.position.y > 1.39) {
+      throw new Error(`A dynamic body did not rest on the platform (y=${platformBallTransform.position.y.toFixed(3)}).`);
+    }
+
+    // Scaling a static surface must replace its collider without activating it.
+    world.setScale(platform, { x: 1.1, y: 1, z: 1 });
+    world.step();
+    if (world.readMotionType(platform) !== "static"
+      || Math.abs(world.readTransform(platform).position.y - 1) > 0.001) {
+      throw new Error("Scaling a platform should preserve its static body state.");
     }
 
     status.textContent = "Applying a rigid-body transform…";
@@ -117,6 +163,9 @@ async function runPhysicsSmokeTest(): Promise<void> {
     }
 
     status.textContent = "Removing one test body…";
+    world.removeBody(platformBall);
+    world.removeBody(platform);
+    world.removeBody(ramp);
     world.removeBody(cylinder);
     let removedBodyRejected = false;
     try {
@@ -134,10 +183,12 @@ async function runPhysicsSmokeTest(): Promise<void> {
       cylinderY: Number(transforms.cylinder.position.y.toFixed(3)),
       transformUpdate: "PASS",
       physicsScaling: "PASS",
+      staticPlatformAndRamp: "PASS",
+      dynamicPlatformContact: "PASS",
       invalidScaleRejected: nonUniformSphereScaleRejected && undersizedScaleRejected,
       removedBodyRejected
     }, null, 2);
-    status.textContent = "PASS — Jolt adapter created, simulated, transformed, scaled, read, and removed bodies.";
+    status.textContent = "PASS — Jolt created, simulated, transformed and removed dynamic bodies, static platforms and ramps.";
     document.documentElement.dataset.testStatus = "pass";
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
