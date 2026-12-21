@@ -30,6 +30,36 @@ const rotateButton = getRequiredElement<HTMLButtonElement>("#rotate-tool");
 const scaleButton = getRequiredElement<HTMLButtonElement>("#scale-tool");
 const deleteButton = getRequiredElement<HTMLButtonElement>("#delete-object");
 const graphicsQualitySelect = getRequiredElement<HTMLSelectElement>("#graphics-quality");
+const inspectorEmpty = getRequiredElement<HTMLDivElement>("#inspector-empty");
+const inspectorContent = getRequiredElement<HTMLDivElement>("#inspector-content");
+const inspectorObjectType = getRequiredElement<HTMLSpanElement>("#inspector-object-type");
+const inspectorObjectName = getRequiredElement<HTMLSpanElement>("#inspector-object-name");
+const inspectorObjectId = getRequiredElement<HTMLSpanElement>("#inspector-object-id");
+
+type InspectorFieldGroup = "position" | "rotation" | "scale";
+type InspectorAxis = "x" | "y" | "z";
+const inspectorFields: Record<InspectorFieldGroup, Record<InspectorAxis, HTMLInputElement>> = {
+  position: {
+    x: getRequiredElement<HTMLInputElement>("#position-x"),
+    y: getRequiredElement<HTMLInputElement>("#position-y"),
+    z: getRequiredElement<HTMLInputElement>("#position-z")
+  },
+  rotation: {
+    x: getRequiredElement<HTMLInputElement>("#rotation-x"),
+    y: getRequiredElement<HTMLInputElement>("#rotation-y"),
+    z: getRequiredElement<HTMLInputElement>("#rotation-z")
+  },
+  scale: {
+    x: getRequiredElement<HTMLInputElement>("#scale-x"),
+    y: getRequiredElement<HTMLInputElement>("#scale-y"),
+    z: getRequiredElement<HTMLInputElement>("#scale-z")
+  }
+};
+const inspectorInputs = [
+  inspectorFields.position.x, inspectorFields.position.y, inspectorFields.position.z,
+  inspectorFields.rotation.x, inspectorFields.rotation.y, inspectorFields.rotation.z,
+  inspectorFields.scale.x, inspectorFields.scale.y, inspectorFields.scale.z
+];
 
 const addButtons = [addBoxButton, addSphereButton, addCylinderButton];
 const transformButtons = [moveButton, rotateButton, scaleButton];
@@ -84,6 +114,130 @@ function setSceneStatus(value: string): void {
   sceneStatus.textContent = value;
 }
 
+// Keep the inspector as a view of the selected mesh, not a second source of truth.
+function updateInspector(force = false): void {
+  const body = selectedBody;
+  const hasSelection = body !== null;
+  inspectorEmpty.hidden = hasSelection;
+  inspectorContent.hidden = !hasSelection;
+  inspectorInputs.forEach((input) => { input.disabled = !hasSelection || physicsWorld === null; });
+  inspectorObjectType.textContent = body ? body.type.toUpperCase() : "NO SELECTION";
+
+  if (!body) {
+    inspectorObjectName.textContent = "No object selected";
+    inspectorObjectId.textContent = "Select an object in the workspace";
+    inspectorInputs.forEach((input) => { input.value = ""; });
+    return;
+  }
+
+  const activeElement = document.activeElement;
+  if (!force && activeElement instanceof HTMLInputElement && inspectorInputs.includes(activeElement)) {
+    return;
+  }
+
+  const formatValue = (value: number): string => String(Number(value.toFixed(3)));
+  const rotation = new THREE.Euler().setFromQuaternion(body.mesh.quaternion, "XYZ");
+
+  inspectorObjectName.textContent = `${body.type[0]!.toUpperCase()}${body.type.slice(1)} · #${body.handle}`;
+  inspectorObjectId.textContent = `OBJECT ID ${body.handle}`;
+
+  inspectorFields.position.x.value = formatValue(body.mesh.position.x);
+  inspectorFields.position.y.value = formatValue(body.mesh.position.y);
+  inspectorFields.position.z.value = formatValue(body.mesh.position.z);
+
+  inspectorFields.rotation.x.value = formatValue(THREE.MathUtils.radToDeg(rotation.x));
+  inspectorFields.rotation.y.value = formatValue(THREE.MathUtils.radToDeg(rotation.y));
+  inspectorFields.rotation.z.value = formatValue(THREE.MathUtils.radToDeg(rotation.z));
+
+  inspectorFields.scale.x.value = formatValue(body.mesh.scale.x);
+  inspectorFields.scale.y.value = formatValue(body.mesh.scale.y);
+  inspectorFields.scale.z.value = formatValue(body.mesh.scale.z);
+}
+
+// Apply a numeric edit to both the render mesh and its native Jolt body.
+function commitInspectorField(group: InspectorFieldGroup, axis: InspectorAxis, value: number): void {
+  const body = selectedBody;
+  if (!body || !physicsWorld) return;
+
+  if (!Number.isFinite(value)) {
+    updateInspector(true);
+    setSceneStatus("Enter a valid numeric value");
+    return;
+  }
+
+  pauseSimulation();
+  const axisIndex = axis === "x" ? 0 : axis === "y" ? 1 : 2;
+
+  if (group === "scale") {
+    const scaledValue = THREE.MathUtils.clamp(value, 0.1, 5);
+    const nextScale = body.mesh.scale.clone();
+
+    if (body.type === "sphere") {
+      nextScale.setScalar(scaledValue);
+    } else if (body.type === "cylinder") {
+      if (axis === "y") {
+        nextScale.y = scaledValue;
+      } else {
+        nextScale.x = scaledValue;
+        nextScale.z = scaledValue;
+      }
+    } else {
+      nextScale.setComponent(axisIndex, scaledValue);
+    }
+
+    try {
+      physicsWorld.setScale(body.handle, {
+        x: nextScale.x,
+        y: nextScale.y,
+        z: nextScale.z
+      });
+      body.mesh.scale.copy(nextScale);
+      body.physicsScale.copy(nextScale);
+    } catch (error) {
+      console.error("Unable to update the selected object's scale:", error);
+      setSceneStatus("Scale was not applied; the previous size was restored");
+      updateInspector(true);
+      return;
+    }
+  } else {
+    const previousPosition = body.mesh.position.clone();
+    const previousQuaternion = body.mesh.quaternion.clone();
+
+    if (group === "position") {
+      body.mesh.position.setComponent(axisIndex, value);
+    } else {
+      const euler = new THREE.Euler().setFromQuaternion(body.mesh.quaternion, "XYZ");
+      const radians = THREE.MathUtils.degToRad(value);
+      if (axis === "x") euler.x = radians;
+      else if (axis === "y") euler.y = radians;
+      else euler.z = radians;
+      body.mesh.quaternion.setFromEuler(euler);
+    }
+
+    try {
+      physicsWorld.setTransform(body.handle, {
+        position: { x: body.mesh.position.x, y: body.mesh.position.y, z: body.mesh.position.z },
+        rotation: {
+          x: body.mesh.quaternion.x,
+          y: body.mesh.quaternion.y,
+          z: body.mesh.quaternion.z,
+          w: body.mesh.quaternion.w
+        }
+      });
+    } catch (error) {
+      body.mesh.position.copy(previousPosition);
+      body.mesh.quaternion.copy(previousQuaternion);
+      console.error("Unable to update the selected object's transform:", error);
+      setSceneStatus("That value was rejected; the previous transform was restored");
+      updateInspector(true);
+      return;
+    }
+  }
+
+  updateInspector(true);
+  setSceneStatus(`${group[0]!.toUpperCase()}${group.slice(1)} ${axis.toUpperCase()} updated`);
+}
+
 function showViewportError(content: HTMLElement | string): void {
   message.replaceChildren();
   if (typeof content === "string") {
@@ -95,6 +249,7 @@ function showViewportError(content: HTMLElement | string): void {
   setEngineStatus("Workspace unavailable");
   setSceneStatus("Unable to start the workspace");
   allToolbarButtons.forEach((button) => { button.disabled = true; });
+  inspectorInputs.forEach((input) => { input.disabled = true; });
 }
 
 // Keep object count and run/pause labels synchronised after every edit.
@@ -169,6 +324,7 @@ function clearSelection(): void {
   selectedBody = null;
   if (workspaceCanvas) delete workspaceCanvas.dataset.selectedBody;
   updateToolbar();
+  updateInspector(true);
 }
 
 // The same mesh is used for raycast selection and the transform gizmo.
@@ -190,6 +346,7 @@ function selectBody(body: VisibleBody | null): void {
   transformControls?.attach(body.mesh);
   if (workspaceCanvas) workspaceCanvas.dataset.selectedBody = String(body.handle);
   updateToolbar();
+  updateInspector(true);
   setSceneStatus(`${body.type[0]!.toUpperCase()}${body.type.slice(1)} selected · ${currentTransformMode}`);
 }
 
@@ -362,6 +519,7 @@ function syncVisibleBodies(): void {
       transform.rotation.z,
       transform.rotation.w
     );
+    if (selectedBody === body) updateInspector();
   }
 }
 
@@ -520,6 +678,7 @@ if (!WebGL.isWebGL2Available()) {
           setSceneStatus("Scale was not applied; the previous size was restored");
         }
       }
+      updateInspector();
     });
     transformControls.addEventListener("objectChange", () => {
       if (!physicsWorld || !selectedBody) return;
@@ -569,6 +728,7 @@ if (!WebGL.isWebGL2Available()) {
         }
         setSceneStatus("That transform was rejected; the last valid state was restored");
       }
+      updateInspector();
     });
 
     // Expose a small, query-gated helper for real pointer-driven gizmo tests.
@@ -948,6 +1108,31 @@ if (!WebGL.isWebGL2Available()) {
     pauseButton.addEventListener("click", pauseSimulation);
     clearButton.addEventListener("click", clearScene);
 
+    const inspectorGroups: Array<[InspectorFieldGroup, Record<InspectorAxis, HTMLInputElement>]> = [
+      ["position", inspectorFields.position],
+      ["rotation", inspectorFields.rotation],
+      ["scale", inspectorFields.scale]
+    ];
+    for (const [group, fields] of inspectorGroups) {
+      for (const axis of ["x", "y", "z"] as const) {
+        const input = fields[axis];
+        input.addEventListener("change", () => {
+          commitInspectorField(group, axis, input.valueAsNumber);
+        });
+        input.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            input.blur();
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            updateInspector(true);
+            input.blur();
+          }
+        });
+      }
+    }
+
+    updateInspector(true);
     updateToolbar();
     updateBodyCount();
     setEngineStatus("Loading Jolt physics…");
@@ -983,6 +1168,7 @@ if (!WebGL.isWebGL2Available()) {
         message.remove();
         setEngineStatus("Jolt physics ready");
         setSceneStatus("Ready · simulation paused");
+        updateInspector(true);
         updateToolbar();
         updateBodyCount();
       })
