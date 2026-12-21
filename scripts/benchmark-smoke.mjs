@@ -208,7 +208,7 @@ try {
   // Finish with graphics presets, camera gestures and the editor workflow.
   stage = "testing the main workspace";
   console.log("[smoke] Loading the main 3D workspace.");
-  await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/`, { waitUntil: "domcontentloaded" });
+  await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/?test=1`, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(
     () => document.querySelector("#engine-status")?.textContent === "Jolt physics ready"
       && document.querySelector("#viewport canvas") !== null,
@@ -350,6 +350,99 @@ try {
   await page.locator("#move-tool").click();
   if (await viewportCanvas.getAttribute("data-transform-mode") !== "translate") {
     throw new Error("Move tool did not activate for the selected object.");
+  }
+
+  // Drag every X/Y/Z gizmo axis with real browser pointer input. The query-gated
+  // page helper only locates the actual picker handle and reports object state.
+  async function dragGizmoAxis(mode, axis) {
+    const toolSelector = mode === "translate"
+      ? "#move-tool"
+      : mode === "rotate"
+        ? "#rotate-tool"
+        : "#scale-tool";
+    await page.locator(toolSelector).click();
+
+    const handle = await page.evaluate(({ mode, axis }) =>
+      window.__DRAWN_TO_MOTION_TEST__?.findHandlePoint(mode, axis) ?? null,
+      { mode, axis }
+    );
+    if (!handle) {
+      throw new Error(`Could not locate the ${mode} gizmo's ${axis} axis handle.`);
+    }
+
+    await page.mouse.move(handle.x, handle.y, { steps: 2 });
+    await delay(30);
+    const hoveredAxis = await page.evaluate(() =>
+      window.__DRAWN_TO_MOTION_TEST__?.getActiveAxis() ?? null
+    );
+    if (hoveredAxis !== axis) {
+      throw new Error(`Expected to hover the ${mode} ${axis} handle, but TransformControls selected ${hoveredAxis}.`);
+    }
+
+    const before = await page.evaluate(() =>
+      window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null
+    );
+    const delta = await page.evaluate(({ mode, axis, worldPoint }) =>
+      window.__DRAWN_TO_MOTION_TEST__?.getDragDelta(mode, axis, worldPoint) ?? null,
+      { mode, axis, worldPoint: handle.worldPoint }
+    );
+    if (!before || !delta || Math.hypot(delta.x, delta.y) < 8) {
+      throw new Error(`The ${mode} ${axis} drag did not produce a usable pointer movement.`);
+    }
+
+    await page.mouse.down();
+    await page.mouse.move(handle.x + delta.x, handle.y + delta.y, { steps: 8 });
+    await page.mouse.up();
+    await delay(100);
+
+    const after = await page.evaluate(() =>
+      window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null
+    );
+    if (!after) throw new Error(`The selected object disappeared after the ${mode} ${axis} drag.`);
+
+    const axisIndex = { X: 0, Y: 1, Z: 2 }[axis];
+    const otherAxes = [0, 1, 2].filter((index) => index !== axisIndex);
+    const epsilon = 0.015;
+
+    if (mode === "translate") {
+      if (Math.abs(after.position[axisIndex] - before.position[axisIndex]) < epsilon) {
+        throw new Error(`Dragging Move ${axis} did not change the object's ${axis} position.`);
+      }
+      if (otherAxes.some((index) => Math.abs(after.position[index] - before.position[index]) > 0.04)) {
+        throw new Error(`Dragging Move ${axis} unexpectedly changed another position axis.`);
+      }
+    } else if (mode === "scale") {
+      if (Math.abs(after.scale[axisIndex] - before.scale[axisIndex]) < epsilon) {
+        throw new Error(`Dragging Scale ${axis} did not change the object's ${axis} scale.`);
+      }
+      if (otherAxes.some((index) => Math.abs(after.scale[index] - before.scale[index]) > 0.04)) {
+        throw new Error(`Dragging Scale ${axis} unexpectedly changed another scale axis.`);
+      }
+    } else {
+      const [ax, ay, az, aw] = after.quaternion;
+      const [bx, by, bz, bw] = before.quaternion;
+      // delta = after * inverse(before), isolating this world-axis rotation.
+      const deltaRotation = [
+        aw * -bx + ax * bw + ay * -bz - az * -by,
+        aw * -by - ax * -bz + ay * bw + az * -bx,
+        aw * -bz + ax * -by - ay * -bx + az * bw,
+        aw * bw - ax * -bx - ay * -by - az * -bz
+      ];
+      if (Math.abs(deltaRotation[axisIndex]) < 0.01) {
+        throw new Error(`Dragging Rotate ${axis} did not rotate around its selected axis.`);
+      }
+      if (otherAxes.some((index) => Math.abs(deltaRotation[index]) > 0.04)) {
+        throw new Error(`Dragging Rotate ${axis} changed an unexpected rotation axis.`);
+      }
+    }
+
+    console.log(`[smoke] ${mode} ${axis} gizmo drag passed.`);
+  }
+
+  for (const mode of ["translate", "rotate", "scale"]) {
+    for (const axis of ["X", "Y", "Z"]) {
+      await dragGizmoAxis(mode, axis);
+    }
   }
 
   await page.locator("#add-sphere").click();
