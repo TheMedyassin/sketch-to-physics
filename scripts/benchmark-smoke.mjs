@@ -445,6 +445,44 @@ try {
     }
   }
 
+  // The inspector must edit the selected object and keep Jolt-backed transforms in sync.
+  if (!await page.locator("#inspector-content").isVisible()
+    || await page.locator("#inspector-object-type").textContent() !== "BOX") {
+    throw new Error("Selecting a box should open the Object Inspector.");
+  }
+
+  await page.locator("#position-x").fill("2.25");
+  await page.locator("#position-x").press("Tab");
+  await delay(40);
+  let inspectorTransform = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
+  if (!inspectorTransform || Math.abs(inspectorTransform.position[0] - 2.25) > 0.01) {
+    throw new Error(`Object Inspector did not apply Position X: ${JSON.stringify(inspectorTransform)}`);
+  }
+
+  await page.locator("#rotation-x").fill("0");
+  await page.locator("#rotation-x").press("Tab");
+  await page.locator("#rotation-y").fill("0");
+  await page.locator("#rotation-y").press("Tab");
+  await page.locator("#rotation-z").fill("35");
+  await page.locator("#rotation-z").press("Tab");
+  await delay(40);
+  inspectorTransform = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
+  if (!inspectorTransform) throw new Error("Object Inspector rotation edit lost the selected object.");
+  const [qx, qy, qz, qw] = inspectorTransform.quaternion;
+  const yawDegrees = Math.atan2(2 * (qw * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz)) * 180 / Math.PI;
+  if (Math.abs(yawDegrees - 35) > 0.5) {
+    throw new Error(`Object Inspector did not apply Rotation Z: ${yawDegrees} degrees`);
+  }
+
+  await page.locator("#scale-x").fill("1.5");
+  await page.locator("#scale-x").press("Tab");
+  await delay(40);
+  inspectorTransform = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
+  if (!inspectorTransform || Math.abs(inspectorTransform.scale[0] - 1.5) > 0.01) {
+    throw new Error(`Object Inspector did not apply Scale X: ${JSON.stringify(inspectorTransform)}`);
+  }
+  console.log("[smoke] Object Inspector passed: selected-object identity, editable position/rotation/scale, and box scaling.");
+
   await page.locator("#add-sphere").click();
   if (await viewportCanvas.getAttribute("data-placement-mode") !== "sphere") {
     throw new Error("Selecting Sphere should enter click-to-place mode.");
@@ -465,6 +503,10 @@ try {
     null,
     { timeout: 5000 }
   );
+  if (!await page.locator("#inspector-empty").isVisible()
+    || await page.locator("#inspector-content").isVisible()) {
+    throw new Error("Deleting the selected object should return the inspector to its empty state.");
+  }
 
   await page.locator("#add-sphere").click();
   await page.mouse.move(centerX + 230, centerY + 80);
@@ -474,6 +516,17 @@ try {
     null,
     { timeout: 5000 }
   );
+
+  if (await page.locator("#inspector-object-type").textContent() !== "SPHERE") {
+    throw new Error("The Object Inspector did not switch to the newly selected sphere.");
+  }
+  await page.locator("#scale-x").fill("1.4");
+  await page.locator("#scale-x").press("Tab");
+  const sphereTransform = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
+  if (!sphereTransform || sphereTransform.scale.some((value) => Math.abs(value - 1.4) > 0.01)) {
+    throw new Error(`Sphere scale must remain uniform when edited in the inspector: ${JSON.stringify(sphereTransform)}`);
+  }
+  console.log("[smoke] Object Inspector preserved uniform sphere scaling.");
 
   await page.locator("#run-simulation").click();
   await page.waitForFunction(
@@ -496,6 +549,9 @@ try {
     null,
     { timeout: 5000 }
   );
+  if (!await page.locator("#inspector-empty").isVisible()) {
+    throw new Error("Clearing the scene should leave the inspector in its empty state.");
+  }
 
   if (pageErrors.length > 0) {
     throw new Error(`Browser reported errors in the main workspace:\\n${pageErrors.join("\\n")}`);
