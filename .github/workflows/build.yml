@@ -35,9 +35,13 @@ jobs:
             npm install --package-lock-only --ignore-scripts --no-audit --no-fund
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            # PR workflows check out a synthetic merge commit. Switch to the
+            # actual PR branch before pushing the generated lockfile.
+            git fetch origin "${GITHUB_HEAD_REF}"
+            git switch --create "${GITHUB_HEAD_REF}" --track "origin/${GITHUB_HEAD_REF}"
             git add package-lock.json
             git commit -m "chore: add npm dependency lockfile"
-            git push origin "HEAD:${GITHUB_HEAD_REF}"
+            git push origin "${GITHUB_HEAD_REF}"
           fi
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
