@@ -35,6 +35,7 @@
             </span>
           </label>
         </section>
+        <div class="editor-layout">
         <section class="viewport-panel" aria-label="3D workspace">
           <div class="viewport-heading">
             <span class="viewport-title">Untitled experiment</span>
@@ -72,6 +73,65 @@
             <span id="body-count">0 objects</span>
           </div>
         </section>
+        <aside class="inspector-panel" aria-labelledby="inspector-title">
+          <header class="inspector-heading">
+            <div>
+              <p class="inspector-kicker">SELECTION</p>
+              <h2 id="inspector-title">Object inspector</h2>
+            </div>
+            <span id="inspector-object-type" class="inspector-type">NO SELECTION</span>
+          </header>
+          <div id="inspector-empty" class="inspector-empty">
+            <span class="inspector-empty-mark" aria-hidden="true">↗</span>
+            <strong>Select an object</strong>
+            <p>Choose a shape in the workspace to inspect and edit its transform.</p>
+          </div>
+          <div id="inspector-content" class="inspector-content" hidden>
+            <div class="inspector-object">
+              <span class="inspector-object-mark" aria-hidden="true">3D</span>
+              <span class="inspector-object-meta">
+                <strong id="inspector-object-name">Object</strong>
+                <span id="inspector-object-id">ID</span>
+              </span>
+            </div>
+            <section class="inspector-section" aria-labelledby="position-heading">
+              <div class="inspector-section-heading">
+                <h3 id="position-heading">Position</h3>
+                <span>WORLD UNITS</span>
+              </div>
+              <div class="inspector-fields">
+                <label class="inspector-field"><span>X</span><input id="position-x" type="number" step="0.01" aria-label="Position X" disabled /></label>
+                <label class="inspector-field"><span>Y</span><input id="position-y" type="number" step="0.01" aria-label="Position Y" disabled /></label>
+                <label class="inspector-field"><span>Z</span><input id="position-z" type="number" step="0.01" aria-label="Position Z" disabled /></label>
+              </div>
+            </section>
+            <section class="inspector-section" aria-labelledby="rotation-heading">
+              <div class="inspector-section-heading">
+                <h3 id="rotation-heading">Rotation</h3>
+                <span>DEGREES</span>
+              </div>
+              <div class="inspector-fields">
+                <label class="inspector-field"><span>X</span><input id="rotation-x" type="number" step="1" aria-label="Rotation X in degrees" disabled /></label>
+                <label class="inspector-field"><span>Y</span><input id="rotation-y" type="number" step="1" aria-label="Rotation Y in degrees" disabled /></label>
+                <label class="inspector-field"><span>Z</span><input id="rotation-z" type="number" step="1" aria-label="Rotation Z in degrees" disabled /></label>
+              </div>
+            </section>
+            <section class="inspector-section" aria-labelledby="scale-heading">
+              <div class="inspector-section-heading">
+                <h3 id="scale-heading">Scale</h3>
+                <span>0.1 – 5.0</span>
+              </div>
+              <div class="inspector-fields">
+                <label class="inspector-field"><span>X</span><input id="scale-x" type="number" min="0.1" max="5" step="0.01" aria-label="Scale X" disabled /></label>
+                <label class="inspector-field"><span>Y</span><input id="scale-y" type="number" min="0.1" max="5" step="0.01" aria-label="Scale Y" disabled /></label>
+                <label class="inspector-field"><span>Z</span><input id="scale-z" type="number" min="0.1" max="5" step="0.01" aria-label="Scale Z" disabled /></label>
+              </div>
+              <p class="inspector-note">Sphere scale is uniform. Cylinder X and Z scale stay linked.</p>
+            </section>
+            <p class="inspector-help">Edit a value and press Enter or leave the field to apply it.</p>
+          </div>
+        </aside>
+        </div>
         <footer class="page-footer">
           <span>Built for curiosity.</span>
           <span>More tools are on the way.</span>
