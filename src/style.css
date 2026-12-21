@@ -566,7 +566,9 @@ h1 {
 
 .viewport-canvas[data-placement-mode="box"],
 .viewport-canvas[data-placement-mode="sphere"],
-.viewport-canvas[data-placement-mode="cylinder"] {
+.viewport-canvas[data-placement-mode="cylinder"],
+.viewport-canvas[data-placement-mode="platform"],
+.viewport-canvas[data-placement-mode="ramp"] {
   cursor: crosshair;
 }
 
