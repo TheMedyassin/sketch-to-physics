@@ -836,7 +836,7 @@ if (!WebGL.isWebGL2Available()) {
       getTransform(): TestTransformSnapshot | null;
       getActiveAxis(): string | null;
       getMaterial(): { friction: number; restitution: number } | null;
-      getMotionType(): BodyMotionType | null;
+      getMotionType(): "static" | "dynamic" | "kinematic" | null;
       getDragDelta(
         mode: TestTransformMode,
         axis: TestTransformAxis,
