@@ -128,6 +128,27 @@
               </div>
               <p class="inspector-note">Sphere scale is uniform. Cylinder X and Z scale stay linked.</p>
             </section>
+            <section class="inspector-section" aria-labelledby="physics-heading">
+              <div class="inspector-section-heading">
+                <h3 id="physics-heading">Physics material</h3>
+                <span>0 – 1</span>
+              </div>
+              <label class="inspector-property-field">
+                <span>
+                  <strong>Friction</strong>
+                  <small>Resistance to sliding</small>
+                </span>
+                <input id="physics-friction" type="number" min="0" max="1" step="0.01" aria-label="Physics friction" disabled />
+              </label>
+              <label class="inspector-property-field">
+                <span>
+                  <strong>Restitution</strong>
+                  <small>Bounce on impact</small>
+                </span>
+                <input id="physics-restitution" type="number" min="0" max="1" step="0.01" aria-label="Physics restitution" disabled />
+              </label>
+              <p class="inspector-note">These values are combined with the surface an object collides with.</p>
+            </section>
             <p class="inspector-help">Edit a value and press Enter or leave the field to apply it.</p>
           </div>
         </aside>
