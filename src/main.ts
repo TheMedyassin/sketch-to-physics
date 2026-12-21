@@ -571,6 +571,121 @@ if (!WebGL.isWebGL2Available()) {
       }
     });
 
+    // Expose a small, query-gated helper for real pointer-driven gizmo tests.
+    // It is absent from normal visits and does not change editor behaviour.
+    type TestTransformMode = "translate" | "rotate" | "scale";
+    type TestTransformAxis = "X" | "Y" | "Z";
+    type TestTransformPoint = { x: number; y: number; worldPoint: [number, number, number] };
+    type TestTransformSnapshot = {
+      position: [number, number, number];
+      quaternion: [number, number, number, number];
+      scale: [number, number, number];
+    };
+    type DrawnToMotionTestApi = {
+      findHandlePoint(mode: TestTransformMode, axis: TestTransformAxis): TestTransformPoint | null;
+      getTransform(): TestTransformSnapshot | null;
+      getActiveAxis(): string | null;
+      getDragDelta(
+        mode: TestTransformMode,
+        axis: TestTransformAxis,
+        worldPoint: [number, number, number]
+      ): { x: number; y: number } | null;
+    };
+
+    if (new URLSearchParams(window.location.search).get("test") === "1") {
+      const testWindow = window as Window & { __DRAWN_TO_MOTION_TEST__?: DrawnToMotionTestApi };
+      testWindow.__DRAWN_TO_MOTION_TEST__ = {
+        findHandlePoint(mode, axis) {
+          if (!selectedBody || !transformControls || transformControls.getMode() !== mode) return null;
+
+          const gizmo = transformControls.getHelper().children.find(
+            (child) => child.type === "TransformControlsGizmo"
+          ) as (THREE.Object3D & { picker: Record<TestTransformMode, THREE.Object3D> }) | undefined;
+          if (!gizmo) return null;
+
+          const picker = gizmo.picker[mode];
+          const bounds = canvas.getBoundingClientRect();
+          if (bounds.width <= 0 || bounds.height <= 0) return null;
+
+          gizmo.updateMatrixWorld(true);
+          camera.updateMatrixWorld(true);
+          const worldCenter = selectedBody.mesh.getWorldPosition(new THREE.Vector3());
+          const projectedCenter = worldCenter.clone().project(camera);
+          const centerX = bounds.left + ((projectedCenter.x + 1) / 2) * bounds.width;
+          const centerY = bounds.top + ((1 - projectedCenter.y) / 2) * bounds.height;
+          const raycaster = transformControls.getRaycaster();
+
+          // Search outward from the gizmo centre until TransformControls itself
+          // identifies the requested picker axis at a real screen coordinate.
+          for (let radius = 0; radius <= 100; radius += 3) {
+            const samples = radius === 0 ? 1 : Math.max(12, Math.ceil((Math.PI * 2 * radius) / 6));
+            for (let sample = 0; sample < samples; sample += 1) {
+              const angle = (sample / samples) * Math.PI * 2;
+              const x = centerX + Math.cos(angle) * radius;
+              const y = centerY + Math.sin(angle) * radius;
+              if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) continue;
+
+              const ndc = new THREE.Vector2(
+                ((x - bounds.left) / bounds.width) * 2 - 1,
+                -(((y - bounds.top) / bounds.height) * 2 - 1)
+              );
+              transformControls.pointerHover(ndc);
+              if (transformControls.axis !== axis) continue;
+
+              const hit = raycaster.intersectObject(picker, true)
+                .find((intersection) => intersection.object.name === axis);
+              if (hit) {
+                return { x, y, worldPoint: hit.point.toArray() as [number, number, number] };
+              }
+            }
+          }
+          return null;
+        },
+        getTransform() {
+          if (!selectedBody) return null;
+          return {
+            position: selectedBody.mesh.position.toArray() as [number, number, number],
+            quaternion: selectedBody.mesh.quaternion.toArray() as [number, number, number, number],
+            scale: selectedBody.mesh.scale.toArray() as [number, number, number]
+          };
+        },
+        getActiveAxis() {
+          return transformControls?.axis ?? null;
+        },
+        getDragDelta(mode, axis, worldPoint) {
+          if (!selectedBody || !transformControls) return null;
+          const bounds = canvas.getBoundingClientRect();
+          const center = selectedBody.mesh.getWorldPosition(new THREE.Vector3());
+          const axisVector = new THREE.Vector3(
+            axis === "X" ? 1 : 0,
+            axis === "Y" ? 1 : 0,
+            axis === "Z" ? 1 : 0
+          );
+
+          if (mode === "scale") {
+            axisVector.applyQuaternion(selectedBody.mesh.quaternion).normalize();
+          }
+
+          const start = new THREE.Vector3(...worldPoint);
+          let end: THREE.Vector3;
+          if (mode === "rotate") {
+            const radial = start.clone().sub(center);
+            const rotation = new THREE.Quaternion().setFromAxisAngle(axisVector, 0.35);
+            end = center.clone().add(radial.applyQuaternion(rotation));
+          } else {
+            end = start.clone().add(axisVector.multiplyScalar(0.65));
+          }
+
+          const startScreen = start.project(camera);
+          const endScreen = end.project(camera);
+          return {
+            x: (endScreen.x - startScreen.x) * bounds.width / 2,
+            y: -(endScreen.y - startScreen.y) * bounds.height / 2
+          };
+        }
+      };
+    }
+
     function updatePointerRay(event: MouseEvent | PointerEvent): boolean {
       const bounds = canvas.getBoundingClientRect();
       if (bounds.width <= 0 || bounds.height <= 0) return false;
