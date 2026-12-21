@@ -33,6 +33,11 @@ export type PhysicsTransform = {
   rotation: QuaternionLike;
 };
 
+export type PhysicsMaterial = {
+  friction: number;
+  restitution: number;
+};
+
 export type PhysicsBodyHandle = number;
 
 const DEFAULT_FIXED_STEP = 1 / 60;
@@ -401,6 +406,31 @@ export class JoltPhysicsWorld {
     const previousShape = this.bodyShapes.get(handle);
     this.bodyShapes.set(handle, scaledShape);
     previousShape?.Release();
+  }
+
+  /** Update the body's friction and restitution without replacing its collider. */
+  setMaterial(handle: PhysicsBodyHandle, material: PhysicsMaterial): void {
+    this.assertUsable();
+    const body = this.bodies.get(handle);
+    if (!body) throw new Error(`Unknown physics body handle: ${handle}`);
+
+    validateMaterial(material.friction, material.restitution);
+    const bodyId = body.GetID();
+    this.bodyInterface.SetFriction(bodyId, material.friction);
+    this.bodyInterface.SetRestitution(bodyId, material.restitution);
+  }
+
+  /** Read the material values currently stored by the native Jolt body. */
+  readMaterial(handle: PhysicsBodyHandle): PhysicsMaterial {
+    this.assertUsable();
+    const body = this.bodies.get(handle);
+    if (!body) throw new Error(`Unknown physics body handle: ${handle}`);
+
+    const bodyId = body.GetID();
+    return {
+      friction: this.bodyInterface.GetFriction(bodyId),
+      restitution: this.bodyInterface.GetRestitution(bodyId)
+    };
   }
 
   /** Advance the native world by one bounded fixed timestep. */

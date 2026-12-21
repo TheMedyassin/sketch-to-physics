@@ -208,7 +208,7 @@ try {
   // Finish with graphics presets, camera gestures and the editor workflow.
   stage = "testing the main workspace";
   console.log("[smoke] Loading the main 3D workspace.");
-  await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/`, { waitUntil: "domcontentloaded" });
+  await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/?test=1`, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(
     () => document.querySelector("#engine-status")?.textContent === "Jolt physics ready"
       && document.querySelector("#viewport canvas") !== null,
@@ -352,6 +352,148 @@ try {
     throw new Error("Move tool did not activate for the selected object.");
   }
 
+  // Drag every X/Y/Z gizmo axis with real browser pointer input. The query-gated
+  // page helper only locates the actual picker handle and reports object state.
+  async function dragGizmoAxis(mode, axis) {
+    const toolSelector = mode === "translate"
+      ? "#move-tool"
+      : mode === "rotate"
+        ? "#rotate-tool"
+        : "#scale-tool";
+    await page.locator(toolSelector).click();
+
+    const handle = await page.evaluate(({ mode, axis }) =>
+      window.__DRAWN_TO_MOTION_TEST__?.findHandlePoint(mode, axis) ?? null,
+      { mode, axis }
+    );
+    if (!handle) {
+      throw new Error(`Could not locate the ${mode} gizmo's ${axis} axis handle.`);
+    }
+
+    await page.mouse.move(handle.x, handle.y, { steps: 2 });
+    await delay(30);
+    const hoveredAxis = await page.evaluate(() =>
+      window.__DRAWN_TO_MOTION_TEST__?.getActiveAxis() ?? null
+    );
+    if (hoveredAxis !== axis) {
+      throw new Error(`Expected to hover the ${mode} ${axis} handle, but TransformControls selected ${hoveredAxis}.`);
+    }
+
+    const before = await page.evaluate(() =>
+      window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null
+    );
+    const delta = await page.evaluate(({ mode, axis, worldPoint }) =>
+      window.__DRAWN_TO_MOTION_TEST__?.getDragDelta(mode, axis, worldPoint) ?? null,
+      { mode, axis, worldPoint: handle.worldPoint }
+    );
+    if (!before || !delta || Math.hypot(delta.x, delta.y) < 8) {
+      throw new Error(`The ${mode} ${axis} drag did not produce a usable pointer movement.`);
+    }
+
+    await page.mouse.down();
+    await page.mouse.move(handle.x + delta.x, handle.y + delta.y, { steps: 8 });
+    await page.mouse.up();
+    await delay(100);
+
+    const after = await page.evaluate(() =>
+      window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null
+    );
+    if (!after) throw new Error(`The selected object disappeared after the ${mode} ${axis} drag.`);
+
+    const axisIndex = { X: 0, Y: 1, Z: 2 }[axis];
+    const otherAxes = [0, 1, 2].filter((index) => index !== axisIndex);
+    const epsilon = 0.015;
+
+    if (mode === "translate") {
+      if (Math.abs(after.position[axisIndex] - before.position[axisIndex]) < epsilon) {
+        throw new Error(`Dragging Move ${axis} did not change the object's ${axis} position.`);
+      }
+      if (otherAxes.some((index) => Math.abs(after.position[index] - before.position[index]) > 0.04)) {
+        throw new Error(`Dragging Move ${axis} unexpectedly changed another position axis.`);
+      }
+    } else if (mode === "scale") {
+      if (Math.abs(after.scale[axisIndex] - before.scale[axisIndex]) < epsilon) {
+        throw new Error(`Dragging Scale ${axis} did not change the object's ${axis} scale.`);
+      }
+      if (otherAxes.some((index) => Math.abs(after.scale[index] - before.scale[index]) > 0.04)) {
+        throw new Error(`Dragging Scale ${axis} unexpectedly changed another scale axis.`);
+      }
+    } else {
+      const [ax, ay, az, aw] = after.quaternion;
+      const [bx, by, bz, bw] = before.quaternion;
+      // delta = after * inverse(before), isolating this world-axis rotation.
+      const deltaRotation = [
+        aw * -bx + ax * bw + ay * -bz - az * -by,
+        aw * -by - ax * -bz + ay * bw + az * -bx,
+        aw * -bz + ax * -by - ay * -bx + az * bw,
+        aw * bw - ax * -bx - ay * -by - az * -bz
+      ];
+      if (Math.abs(deltaRotation[axisIndex]) < 0.01) {
+        throw new Error(`Dragging Rotate ${axis} did not rotate around its selected axis.`);
+      }
+      if (otherAxes.some((index) => Math.abs(deltaRotation[index]) > 0.04)) {
+        throw new Error(`Dragging Rotate ${axis} changed an unexpected rotation axis.`);
+      }
+    }
+
+    console.log(`[smoke] ${mode} ${axis} gizmo drag passed.`);
+  }
+
+  for (const mode of ["translate", "rotate", "scale"]) {
+    for (const axis of ["X", "Y", "Z"]) {
+      await dragGizmoAxis(mode, axis);
+    }
+  }
+
+  // The inspector must edit the selected object and keep Jolt-backed transforms in sync.
+  if (!await page.locator("#inspector-content").isVisible()
+    || await page.locator("#inspector-object-type").textContent() !== "BOX") {
+    throw new Error("Selecting a box should open the Object Inspector.");
+  }
+
+  await page.locator("#position-x").fill("2.25");
+  await page.locator("#position-x").press("Tab");
+  await delay(40);
+  let inspectorTransform = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
+  if (!inspectorTransform || Math.abs(inspectorTransform.position[0] - 2.25) > 0.01) {
+    throw new Error(`Object Inspector did not apply Position X: ${JSON.stringify(inspectorTransform)}`);
+  }
+
+  await page.locator("#rotation-x").fill("0");
+  await page.locator("#rotation-x").press("Tab");
+  await page.locator("#rotation-y").fill("0");
+  await page.locator("#rotation-y").press("Tab");
+  await page.locator("#rotation-z").fill("35");
+  await page.locator("#rotation-z").press("Tab");
+  await delay(40);
+  inspectorTransform = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
+  if (!inspectorTransform) throw new Error("Object Inspector rotation edit lost the selected object.");
+  const [qx, qy, qz, qw] = inspectorTransform.quaternion;
+  const yawDegrees = Math.atan2(2 * (qw * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz)) * 180 / Math.PI;
+  if (Math.abs(yawDegrees - 35) > 0.5) {
+    throw new Error(`Object Inspector did not apply Rotation Z: ${yawDegrees} degrees`);
+  }
+
+  await page.locator("#scale-x").fill("1.5");
+  await page.locator("#scale-x").press("Tab");
+  await delay(40);
+  inspectorTransform = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
+  if (!inspectorTransform || Math.abs(inspectorTransform.scale[0] - 1.5) > 0.01) {
+    throw new Error(`Object Inspector did not apply Scale X: ${JSON.stringify(inspectorTransform)}`);
+  }
+
+  await page.locator("#physics-friction").fill("0.25");
+  await page.locator("#physics-friction").press("Tab");
+  await page.locator("#physics-restitution").fill("0.75");
+  await page.locator("#physics-restitution").press("Tab");
+  const nativeMaterial = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getMaterial() ?? null);
+  if (!nativeMaterial
+    || Math.abs(nativeMaterial.friction - 0.25) > 0.001
+    || Math.abs(nativeMaterial.restitution - 0.75) > 0.001) {
+    throw new Error(`Object Inspector did not update native Jolt material values: ${JSON.stringify(nativeMaterial)}`);
+  }
+  console.log("[smoke] Object Inspector passed: selected-object identity, editable transforms, scale and native Jolt material properties.");
+
   await page.locator("#add-sphere").click();
   if (await viewportCanvas.getAttribute("data-placement-mode") !== "sphere") {
     throw new Error("Selecting Sphere should enter click-to-place mode.");
@@ -372,6 +514,10 @@ try {
     null,
     { timeout: 5000 }
   );
+  if (!await page.locator("#inspector-empty").isVisible()
+    || await page.locator("#inspector-content").isVisible()) {
+    throw new Error("Deleting the selected object should return the inspector to its empty state.");
+  }
 
   await page.locator("#add-sphere").click();
   await page.mouse.move(centerX + 230, centerY + 80);
@@ -381,6 +527,23 @@ try {
     null,
     { timeout: 5000 }
   );
+
+  if (await page.locator("#inspector-object-type").textContent() !== "SPHERE") {
+    throw new Error("The Object Inspector did not switch to the newly selected sphere.");
+  }
+  await page.locator("#scale-x").fill("1.4");
+  await page.locator("#scale-x").press("Tab");
+  const sphereTransform = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
+  if (!sphereTransform || sphereTransform.scale.some((value) => Math.abs(value - 1.4) > 0.01)) {
+    throw new Error(`Sphere scale must remain uniform when edited in the inspector: ${JSON.stringify(sphereTransform)}`);
+  }
+  console.log("[smoke] Object Inspector preserved uniform sphere scaling.");
+  const sphereMaterial = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getMaterial() ?? null);
+  if (!sphereMaterial
+    || Math.abs(sphereMaterial.friction - 0.68) > 0.001
+    || Math.abs(sphereMaterial.restitution - 0.02) > 0.001) {
+    throw new Error(`A new object should keep its default Jolt material values: ${JSON.stringify(sphereMaterial)}`);
+  }
 
   await page.locator("#run-simulation").click();
   await page.waitForFunction(
@@ -403,6 +566,9 @@ try {
     null,
     { timeout: 5000 }
   );
+  if (!await page.locator("#inspector-empty").isVisible()) {
+    throw new Error("Clearing the scene should leave the inspector in its empty state.");
+  }
 
   if (pageErrors.length > 0) {
     throw new Error(`Browser reported errors in the main workspace:\\n${pageErrors.join("\\n")}`);

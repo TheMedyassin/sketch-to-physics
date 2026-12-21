@@ -30,6 +30,40 @@ const rotateButton = getRequiredElement<HTMLButtonElement>("#rotate-tool");
 const scaleButton = getRequiredElement<HTMLButtonElement>("#scale-tool");
 const deleteButton = getRequiredElement<HTMLButtonElement>("#delete-object");
 const graphicsQualitySelect = getRequiredElement<HTMLSelectElement>("#graphics-quality");
+const inspectorEmpty = getRequiredElement<HTMLDivElement>("#inspector-empty");
+const inspectorContent = getRequiredElement<HTMLDivElement>("#inspector-content");
+const inspectorObjectType = getRequiredElement<HTMLSpanElement>("#inspector-object-type");
+const inspectorObjectName = getRequiredElement<HTMLSpanElement>("#inspector-object-name");
+const inspectorObjectId = getRequiredElement<HTMLSpanElement>("#inspector-object-id");
+const inspectorFriction = getRequiredElement<HTMLInputElement>("#physics-friction");
+const inspectorRestitution = getRequiredElement<HTMLInputElement>("#physics-restitution");
+
+type InspectorFieldGroup = "position" | "rotation" | "scale";
+type InspectorAxis = "x" | "y" | "z";
+const inspectorFields: Record<InspectorFieldGroup, Record<InspectorAxis, HTMLInputElement>> = {
+  position: {
+    x: getRequiredElement<HTMLInputElement>("#position-x"),
+    y: getRequiredElement<HTMLInputElement>("#position-y"),
+    z: getRequiredElement<HTMLInputElement>("#position-z")
+  },
+  rotation: {
+    x: getRequiredElement<HTMLInputElement>("#rotation-x"),
+    y: getRequiredElement<HTMLInputElement>("#rotation-y"),
+    z: getRequiredElement<HTMLInputElement>("#rotation-z")
+  },
+  scale: {
+    x: getRequiredElement<HTMLInputElement>("#scale-x"),
+    y: getRequiredElement<HTMLInputElement>("#scale-y"),
+    z: getRequiredElement<HTMLInputElement>("#scale-z")
+  }
+};
+const inspectorInputs = [
+  inspectorFields.position.x, inspectorFields.position.y, inspectorFields.position.z,
+  inspectorFields.rotation.x, inspectorFields.rotation.y, inspectorFields.rotation.z,
+  inspectorFields.scale.x, inspectorFields.scale.y, inspectorFields.scale.z,
+  inspectorFriction,
+  inspectorRestitution
+];
 
 const addButtons = [addBoxButton, addSphereButton, addCylinderButton];
 const transformButtons = [moveButton, rotateButton, scaleButton];
@@ -57,6 +91,9 @@ type VisibleBody = {
   type: ObjectType;
   /** Last scale successfully installed in the physics collider. */
   physicsScale: THREE.Vector3;
+  /** Material values mirrored from the native Jolt body. */
+  friction: number;
+  restitution: number;
 };
 
 let physicsWorld: JoltPhysicsWorld | null = null;
@@ -84,6 +121,165 @@ function setSceneStatus(value: string): void {
   sceneStatus.textContent = value;
 }
 
+// Keep the inspector as a view of the selected mesh, not a second source of truth.
+function updateInspector(force = false): void {
+  const body = selectedBody;
+  const hasSelection = body !== null;
+  inspectorEmpty.hidden = hasSelection;
+  inspectorContent.hidden = !hasSelection;
+  inspectorInputs.forEach((input) => { input.disabled = !hasSelection || physicsWorld === null; });
+  inspectorObjectType.textContent = body ? body.type.toUpperCase() : "NO SELECTION";
+
+  if (!body) {
+    inspectorObjectName.textContent = "No object selected";
+    inspectorObjectId.textContent = "Select an object in the workspace";
+    inspectorInputs.forEach((input) => { input.value = ""; });
+    return;
+  }
+
+  const activeElement = document.activeElement;
+  if (!force && activeElement instanceof HTMLInputElement && inspectorInputs.includes(activeElement)) {
+    return;
+  }
+
+  const formatValue = (value: number): string => String(Number(value.toFixed(3)));
+  const rotation = new THREE.Euler().setFromQuaternion(body.mesh.quaternion, "XYZ");
+
+  inspectorObjectName.textContent = `${body.type[0]!.toUpperCase()}${body.type.slice(1)} · #${body.handle}`;
+  inspectorObjectId.textContent = `OBJECT ID ${body.handle}`;
+
+  inspectorFields.position.x.value = formatValue(body.mesh.position.x);
+  inspectorFields.position.y.value = formatValue(body.mesh.position.y);
+  inspectorFields.position.z.value = formatValue(body.mesh.position.z);
+
+  inspectorFields.rotation.x.value = formatValue(THREE.MathUtils.radToDeg(rotation.x));
+  inspectorFields.rotation.y.value = formatValue(THREE.MathUtils.radToDeg(rotation.y));
+  inspectorFields.rotation.z.value = formatValue(THREE.MathUtils.radToDeg(rotation.z));
+
+  inspectorFields.scale.x.value = formatValue(body.mesh.scale.x);
+  inspectorFields.scale.y.value = formatValue(body.mesh.scale.y);
+  inspectorFields.scale.z.value = formatValue(body.mesh.scale.z);
+  inspectorFriction.value = formatValue(body.friction);
+  inspectorRestitution.value = formatValue(body.restitution);
+}
+
+// Apply a numeric edit to both the render mesh and its native Jolt body.
+function commitInspectorField(group: InspectorFieldGroup, axis: InspectorAxis, value: number): void {
+  const body = selectedBody;
+  if (!body || !physicsWorld) return;
+
+  if (!Number.isFinite(value)) {
+    updateInspector(true);
+    setSceneStatus("Enter a valid numeric value");
+    return;
+  }
+
+  pauseSimulation();
+  const axisIndex = axis === "x" ? 0 : axis === "y" ? 1 : 2;
+
+  if (group === "scale") {
+    const scaledValue = THREE.MathUtils.clamp(value, 0.1, 5);
+    const nextScale = body.mesh.scale.clone();
+
+    if (body.type === "sphere") {
+      nextScale.setScalar(scaledValue);
+    } else if (body.type === "cylinder") {
+      if (axis === "y") {
+        nextScale.y = scaledValue;
+      } else {
+        nextScale.x = scaledValue;
+        nextScale.z = scaledValue;
+      }
+    } else {
+      nextScale.setComponent(axisIndex, scaledValue);
+    }
+
+    try {
+      physicsWorld.setScale(body.handle, {
+        x: nextScale.x,
+        y: nextScale.y,
+        z: nextScale.z
+      });
+      body.mesh.scale.copy(nextScale);
+      body.physicsScale.copy(nextScale);
+    } catch (error) {
+      console.error("Unable to update the selected object's scale:", error);
+      setSceneStatus("Scale was not applied; the previous size was restored");
+      updateInspector(true);
+      return;
+    }
+  } else {
+    const previousPosition = body.mesh.position.clone();
+    const previousQuaternion = body.mesh.quaternion.clone();
+
+    if (group === "position") {
+      body.mesh.position.setComponent(axisIndex, value);
+    } else {
+      const euler = new THREE.Euler().setFromQuaternion(body.mesh.quaternion, "XYZ");
+      const radians = THREE.MathUtils.degToRad(value);
+      if (axis === "x") euler.x = radians;
+      else if (axis === "y") euler.y = radians;
+      else euler.z = radians;
+      body.mesh.quaternion.setFromEuler(euler);
+    }
+
+    try {
+      physicsWorld.setTransform(body.handle, {
+        position: { x: body.mesh.position.x, y: body.mesh.position.y, z: body.mesh.position.z },
+        rotation: {
+          x: body.mesh.quaternion.x,
+          y: body.mesh.quaternion.y,
+          z: body.mesh.quaternion.z,
+          w: body.mesh.quaternion.w
+        }
+      });
+    } catch (error) {
+      body.mesh.position.copy(previousPosition);
+      body.mesh.quaternion.copy(previousQuaternion);
+      console.error("Unable to update the selected object's transform:", error);
+      setSceneStatus("That value was rejected; the previous transform was restored");
+      updateInspector(true);
+      return;
+    }
+  }
+
+  updateInspector(true);
+  setSceneStatus(`${group[0]!.toUpperCase()}${group.slice(1)} ${axis.toUpperCase()} updated`);
+}
+
+// Commit a single material edit to Jolt and keep the selected-object cache in sync.
+function commitMaterialField(field: "friction" | "restitution", value: number): void {
+  const body = selectedBody;
+  if (!body || !physicsWorld) return;
+
+  if (!Number.isFinite(value)) {
+    updateInspector(true);
+    setSceneStatus("Enter a valid material value");
+    return;
+  }
+
+  pauseSimulation();
+  const nextMaterial = {
+    friction: body.friction,
+    restitution: body.restitution
+  };
+  nextMaterial[field] = THREE.MathUtils.clamp(value, 0, 1);
+
+  try {
+    physicsWorld.setMaterial(body.handle, nextMaterial);
+    body.friction = nextMaterial.friction;
+    body.restitution = nextMaterial.restitution;
+  } catch (error) {
+    console.error("Unable to update the selected object's physics material:", error);
+    setSceneStatus("Material was not applied; the previous values were restored");
+    updateInspector(true);
+    return;
+  }
+
+  updateInspector(true);
+  setSceneStatus(`${field === "friction" ? "Friction" : "Restitution"} updated`);
+}
+
 function showViewportError(content: HTMLElement | string): void {
   message.replaceChildren();
   if (typeof content === "string") {
@@ -95,6 +291,7 @@ function showViewportError(content: HTMLElement | string): void {
   setEngineStatus("Workspace unavailable");
   setSceneStatus("Unable to start the workspace");
   allToolbarButtons.forEach((button) => { button.disabled = true; });
+  inspectorInputs.forEach((input) => { input.disabled = true; });
 }
 
 // Keep object count and run/pause labels synchronised after every edit.
@@ -169,6 +366,7 @@ function clearSelection(): void {
   selectedBody = null;
   if (workspaceCanvas) delete workspaceCanvas.dataset.selectedBody;
   updateToolbar();
+  updateInspector(true);
 }
 
 // The same mesh is used for raycast selection and the transform gizmo.
@@ -190,6 +388,7 @@ function selectBody(body: VisibleBody | null): void {
   transformControls?.attach(body.mesh);
   if (workspaceCanvas) workspaceCanvas.dataset.selectedBody = String(body.handle);
   updateToolbar();
+  updateInspector(true);
   setSceneStatus(`${body.type[0]!.toUpperCase()}${body.type.slice(1)} selected · ${currentTransformMode}`);
 }
 
@@ -306,13 +505,22 @@ function addShape(type: ObjectType, position: THREE.Vector3): VisibleBody | null
   mesh.position.copy(position);
 
   try {
+    const friction = 0.68;
+    const restitution = 0.02;
     const handle = physicsWorld.createBody({
       shape: definition.shape,
       position: { x: position.x, y: position.y, z: position.z },
-      friction: 0.68,
-      restitution: 0.02
+      friction,
+      restitution
     });
-    const body: VisibleBody = { handle, mesh, type, physicsScale: new THREE.Vector3(1, 1, 1) };
+    const body: VisibleBody = {
+      handle,
+      mesh,
+      type,
+      physicsScale: new THREE.Vector3(1, 1, 1),
+      friction,
+      restitution
+    };
     activeScene.add(mesh);
     visibleBodies.push(body);
     updateBodyCount();
@@ -362,6 +570,7 @@ function syncVisibleBodies(): void {
       transform.rotation.z,
       transform.rotation.w
     );
+    if (selectedBody === body) updateInspector();
   }
 }
 
@@ -520,6 +729,7 @@ if (!WebGL.isWebGL2Available()) {
           setSceneStatus("Scale was not applied; the previous size was restored");
         }
       }
+      updateInspector();
     });
     transformControls.addEventListener("objectChange", () => {
       if (!physicsWorld || !selectedBody) return;
@@ -569,7 +779,133 @@ if (!WebGL.isWebGL2Available()) {
         }
         setSceneStatus("That transform was rejected; the last valid state was restored");
       }
+      updateInspector();
     });
+
+    // Expose a small, query-gated helper for real pointer-driven gizmo tests.
+    // It is absent from normal visits and does not change editor behaviour.
+    type TestTransformMode = "translate" | "rotate" | "scale";
+    type TestTransformAxis = "X" | "Y" | "Z";
+    type TestTransformPoint = { x: number; y: number; worldPoint: [number, number, number] };
+    type TestTransformSnapshot = {
+      position: [number, number, number];
+      quaternion: [number, number, number, number];
+      scale: [number, number, number];
+    };
+    type DrawnToMotionTestApi = {
+      findHandlePoint(mode: TestTransformMode, axis: TestTransformAxis): TestTransformPoint | null;
+      getTransform(): TestTransformSnapshot | null;
+      getActiveAxis(): string | null;
+      getMaterial(): { friction: number; restitution: number } | null;
+      getDragDelta(
+        mode: TestTransformMode,
+        axis: TestTransformAxis,
+        worldPoint: [number, number, number]
+      ): { x: number; y: number } | null;
+    };
+
+    if (new URLSearchParams(window.location.search).get("test") === "1") {
+      const testWindow = window as Window & { __DRAWN_TO_MOTION_TEST__?: DrawnToMotionTestApi };
+      testWindow.__DRAWN_TO_MOTION_TEST__ = {
+        findHandlePoint(mode, axis) {
+          if (!selectedBody || !transformControls || transformControls.getMode() !== mode) return null;
+
+          const gizmo = transformControls.getHelper().children.find(
+            (child) => child.type === "TransformControlsGizmo"
+          ) as (THREE.Object3D & { picker: Record<TestTransformMode, THREE.Object3D> }) | undefined;
+          if (!gizmo) return null;
+
+          const picker = gizmo.picker[mode];
+          const bounds = canvas.getBoundingClientRect();
+          if (bounds.width <= 0 || bounds.height <= 0) return null;
+
+          gizmo.updateMatrixWorld(true);
+          camera.updateMatrixWorld(true);
+          const worldCenter = selectedBody.mesh.getWorldPosition(new THREE.Vector3());
+          const projectedCenter = worldCenter.clone().project(camera);
+          const centerX = bounds.left + ((projectedCenter.x + 1) / 2) * bounds.width;
+          const centerY = bounds.top + ((1 - projectedCenter.y) / 2) * bounds.height;
+          const raycaster = transformControls.getRaycaster();
+
+          // Search outward from the gizmo centre until TransformControls itself
+          // identifies the requested picker axis at a real screen coordinate.
+          for (let radius = 0; radius <= 100; radius += 3) {
+            const samples = radius === 0 ? 1 : Math.max(12, Math.ceil((Math.PI * 2 * radius) / 6));
+            for (let sample = 0; sample < samples; sample += 1) {
+              const angle = (sample / samples) * Math.PI * 2;
+              const x = centerX + Math.cos(angle) * radius;
+              const y = centerY + Math.sin(angle) * radius;
+              if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) continue;
+
+              const ndc = new THREE.Vector2(
+                ((x - bounds.left) / bounds.width) * 2 - 1,
+                -(((y - bounds.top) / bounds.height) * 2 - 1)
+              );
+              // Three.js runtime expects an NDC Vector2 here; the published
+              // declaration incorrectly types this internal helper as PointerEvent.
+              const controlsWithNdcHover = transformControls as unknown as {
+                pointerHover(pointer: THREE.Vector2): void;
+              };
+              controlsWithNdcHover.pointerHover(ndc);
+              if (transformControls.axis !== axis) continue;
+
+              const hit = raycaster.intersectObject(picker, true)
+                .find((intersection) => intersection.object.name === axis);
+              if (hit) {
+                return { x, y, worldPoint: hit.point.toArray() as [number, number, number] };
+              }
+            }
+          }
+          return null;
+        },
+        getTransform() {
+          if (!selectedBody) return null;
+          return {
+            position: selectedBody.mesh.position.toArray() as [number, number, number],
+            quaternion: selectedBody.mesh.quaternion.toArray() as [number, number, number, number],
+            scale: selectedBody.mesh.scale.toArray() as [number, number, number]
+          };
+        },
+        getActiveAxis() {
+          return transformControls?.axis ?? null;
+        },
+        getMaterial() {
+          if (!selectedBody || !physicsWorld) return null;
+          return physicsWorld.readMaterial(selectedBody.handle);
+        },
+        getDragDelta(mode, axis, worldPoint) {
+          if (!selectedBody || !transformControls) return null;
+          const bounds = canvas.getBoundingClientRect();
+          const center = selectedBody.mesh.getWorldPosition(new THREE.Vector3());
+          const axisVector = new THREE.Vector3(
+            axis === "X" ? 1 : 0,
+            axis === "Y" ? 1 : 0,
+            axis === "Z" ? 1 : 0
+          );
+
+          if (mode === "scale") {
+            axisVector.applyQuaternion(selectedBody.mesh.quaternion).normalize();
+          }
+
+          const start = new THREE.Vector3(...worldPoint);
+          let end: THREE.Vector3;
+          if (mode === "rotate") {
+            const radial = start.clone().sub(center);
+            const rotation = new THREE.Quaternion().setFromAxisAngle(axisVector, 0.35);
+            end = center.clone().add(radial.applyQuaternion(rotation));
+          } else {
+            end = start.clone().add(axisVector.multiplyScalar(0.65));
+          }
+
+          const startScreen = start.project(camera);
+          const endScreen = end.project(camera);
+          return {
+            x: (endScreen.x - startScreen.x) * bounds.width / 2,
+            y: -(endScreen.y - startScreen.y) * bounds.height / 2
+          };
+        }
+      };
+    }
 
     function updatePointerRay(event: MouseEvent | PointerEvent): boolean {
       const bounds = canvas.getBoundingClientRect();
@@ -828,6 +1164,50 @@ if (!WebGL.isWebGL2Available()) {
     pauseButton.addEventListener("click", pauseSimulation);
     clearButton.addEventListener("click", clearScene);
 
+    const inspectorGroups: Array<[InspectorFieldGroup, Record<InspectorAxis, HTMLInputElement>]> = [
+      ["position", inspectorFields.position],
+      ["rotation", inspectorFields.rotation],
+      ["scale", inspectorFields.scale]
+    ];
+    for (const [group, fields] of inspectorGroups) {
+      for (const axis of ["x", "y", "z"] as const) {
+        const input = fields[axis];
+        input.addEventListener("change", () => {
+          commitInspectorField(group, axis, input.valueAsNumber);
+        });
+        input.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            input.blur();
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            updateInspector(true);
+            input.blur();
+          }
+        });
+      }
+    }
+
+    for (const [input, field] of [
+      [inspectorFriction, "friction"],
+      [inspectorRestitution, "restitution"]
+    ] as const) {
+      input.addEventListener("change", () => {
+        commitMaterialField(field, input.valueAsNumber);
+      });
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          input.blur();
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          updateInspector(true);
+          input.blur();
+        }
+      });
+    }
+
+    updateInspector(true);
     updateToolbar();
     updateBodyCount();
     setEngineStatus("Loading Jolt physics…");
@@ -863,6 +1243,7 @@ if (!WebGL.isWebGL2Available()) {
         message.remove();
         setEngineStatus("Jolt physics ready");
         setSceneStatus("Ready · simulation paused");
+        updateInspector(true);
         updateToolbar();
         updateBodyCount();
       })
