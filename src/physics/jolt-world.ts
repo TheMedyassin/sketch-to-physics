@@ -356,7 +356,8 @@ export class JoltPhysicsWorld {
     this.assertUsable();
     const body = this.bodies.get(handle);
     const baseOptions = this.bodyShapeOptions.get(handle);
-    if (!body || !baseOptions) throw new Error(`Unknown physics body handle: ${handle}`);
+    const motionType = this.bodyMotionTypes.get(handle);
+    if (!body || !baseOptions || !motionType) throw new Error(`Unknown physics body handle: ${handle}`);
 
     assertFiniteVector(scale, "Body scale");
     const scaleValues = [scale.x, scale.y, scale.z];
@@ -396,7 +397,7 @@ export class JoltPhysicsWorld {
         body.GetID(),
         scaledShape,
         true,
-        this.Jolt.EActivation_Activate
+        motionType === "static" ? this.Jolt.EActivation_DontActivate : this.Jolt.EActivation_Activate
       );
     } catch (error) {
       scaledShape.Release();
@@ -431,6 +432,14 @@ export class JoltPhysicsWorld {
       friction: this.bodyInterface.GetFriction(bodyId),
       restitution: this.bodyInterface.GetRestitution(bodyId)
     };
+  }
+
+  /** Read the configured Jolt motion type for a live body. */
+  readMotionType(handle: PhysicsBodyHandle): "static" | "dynamic" | "kinematic" {
+    this.assertUsable();
+    const motionType = this.bodyMotionTypes.get(handle);
+    if (!motionType) throw new Error(`Unknown physics body handle: ${handle}`);
+    return motionType;
   }
 
   /** Advance the native world by one bounded fixed timestep. */

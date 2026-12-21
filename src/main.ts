@@ -22,6 +22,8 @@ const bodyCountLabel = getRequiredElement<HTMLSpanElement>("#body-count");
 const addBoxButton = getRequiredElement<HTMLButtonElement>("#add-box");
 const addSphereButton = getRequiredElement<HTMLButtonElement>("#add-sphere");
 const addCylinderButton = getRequiredElement<HTMLButtonElement>("#add-cylinder");
+const addPlatformButton = getRequiredElement<HTMLButtonElement>("#add-platform");
+const addRampButton = getRequiredElement<HTMLButtonElement>("#add-ramp");
 const runButton = getRequiredElement<HTMLButtonElement>("#run-simulation");
 const pauseButton = getRequiredElement<HTMLButtonElement>("#pause-simulation");
 const clearButton = getRequiredElement<HTMLButtonElement>("#clear-scene");
@@ -65,7 +67,7 @@ const inspectorInputs = [
   inspectorRestitution
 ];
 
-const addButtons = [addBoxButton, addSphereButton, addCylinderButton];
+const addButtons = [addBoxButton, addSphereButton, addCylinderButton, addPlatformButton, addRampButton];
 const transformButtons = [moveButton, rotateButton, scaleButton];
 const allToolbarButtons = [
   ...addButtons,
@@ -81,14 +83,17 @@ const allToolbarButtons = [
 const FIXED_STEP = 1 / 60;
 const MAX_FRAME_DELTA = 0.1;
 const MAX_SUBSTEPS_PER_FRAME = 5;
+const RAMP_SLOPE_ANGLE = THREE.MathUtils.degToRad(18);
 
-type ObjectType = "box" | "sphere" | "cylinder";
+type ObjectType = "box" | "sphere" | "cylinder" | "platform" | "ramp";
+type BodyMotionType = "static" | "dynamic";
 type TransformMode = "translate" | "rotate" | "scale";
 
 type VisibleBody = {
   handle: PhysicsBodyHandle;
   mesh: THREE.Mesh;
   type: ObjectType;
+  motionType: BodyMotionType;
   /** Last scale successfully installed in the physics collider. */
   physicsScale: THREE.Vector3;
   /** Material values mirrored from the native Jolt body. */
@@ -317,7 +322,9 @@ function setPlacementButtonState(type: ObjectType | null): void {
   const entries: Array<[HTMLButtonElement, ObjectType]> = [
     [addBoxButton, "box"],
     [addSphereButton, "sphere"],
-    [addCylinderButton, "cylinder"]
+    [addCylinderButton, "cylinder"],
+    [addPlatformButton, "platform"],
+    [addRampButton, "ramp"]
   ];
   for (const [button, buttonType] of entries) {
     const active = type === buttonType;
@@ -452,7 +459,13 @@ function startSimulation(): void {
 }
 
 function getObjectCenterHeight(type: ObjectType): number {
-  return type === "box" ? 0.3 : 0.32;
+  switch (type) {
+    case "box": return 0.3;
+    case "sphere":
+    case "cylinder": return 0.32;
+    case "platform": return 0.15;
+    case "ramp": return 0.62;
+  }
 }
 
 // Keep each primitive's visual geometry and physical dimensions together.
@@ -476,6 +489,22 @@ function makeShapeDefinition(type: ObjectType): {
       geometry: new THREE.SphereGeometry(0.32, 20, 16),
       color: 0x25272d,
       centerHeight: 0.32
+    };
+  }
+  if (type === "platform") {
+    return {
+      shape: { type: "box", halfExtents: { x: 1.8, y: 0.15, z: 1.2 } },
+      geometry: new THREE.BoxGeometry(3.6, 0.3, 2.4),
+      color: 0x657b96,
+      centerHeight: 0.15
+    };
+  }
+  if (type === "ramp") {
+    return {
+      shape: { type: "box", halfExtents: { x: 1.6, y: 0.12, z: 0.55 } },
+      geometry: new THREE.BoxGeometry(3.2, 0.24, 1.1),
+      color: 0xd99a54,
+      centerHeight: 0.62
     };
   }
   return {
@@ -503,6 +532,8 @@ function addShape(type: ObjectType, position: THREE.Vector3): VisibleBody | null
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   mesh.position.copy(position);
+  if (type === "ramp") mesh.rotation.z = RAMP_SLOPE_ANGLE;
+  const motionType: BodyMotionType = type === "platform" || type === "ramp" ? "static" : "dynamic";
 
   try {
     const friction = 0.68;
@@ -510,6 +541,13 @@ function addShape(type: ObjectType, position: THREE.Vector3): VisibleBody | null
     const handle = physicsWorld.createBody({
       shape: definition.shape,
       position: { x: position.x, y: position.y, z: position.z },
+      rotation: {
+        x: mesh.quaternion.x,
+        y: mesh.quaternion.y,
+        z: mesh.quaternion.z,
+        w: mesh.quaternion.w
+      },
+      motionType,
       friction,
       restitution
     });
@@ -517,6 +555,7 @@ function addShape(type: ObjectType, position: THREE.Vector3): VisibleBody | null
       handle,
       mesh,
       type,
+      motionType,
       physicsScale: new THREE.Vector3(1, 1, 1),
       friction,
       restitution
@@ -797,6 +836,7 @@ if (!WebGL.isWebGL2Available()) {
       getTransform(): TestTransformSnapshot | null;
       getActiveAxis(): string | null;
       getMaterial(): { friction: number; restitution: number } | null;
+      getMotionType(): "static" | "dynamic" | "kinematic" | null;
       getDragDelta(
         mode: TestTransformMode,
         axis: TestTransformAxis,
@@ -872,6 +912,10 @@ if (!WebGL.isWebGL2Available()) {
         getMaterial() {
           if (!selectedBody || !physicsWorld) return null;
           return physicsWorld.readMaterial(selectedBody.handle);
+        },
+        getMotionType() {
+          if (!selectedBody || !physicsWorld) return null;
+          return physicsWorld.readMotionType(selectedBody.handle);
         },
         getDragDelta(mode, axis, worldPoint) {
           if (!selectedBody || !transformControls) return null;
@@ -960,6 +1004,7 @@ if (!WebGL.isWebGL2Available()) {
       placementPreview.receiveShadow = false;
       placementPreview.renderOrder = 2;
       placementPreview.position.set(0, definition.centerHeight, 0);
+      if (type === "ramp") placementPreview.rotation.z = RAMP_SLOPE_ANGLE;
       placementPreview.visible = false;
       activeScene?.add(placementPreview);
 
@@ -1156,6 +1201,8 @@ if (!WebGL.isWebGL2Available()) {
     addBoxButton.addEventListener("click", () => setPlacementMode("box"));
     addSphereButton.addEventListener("click", () => setPlacementMode("sphere"));
     addCylinderButton.addEventListener("click", () => setPlacementMode("cylinder"));
+    addPlatformButton.addEventListener("click", () => setPlacementMode("platform"));
+    addRampButton.addEventListener("click", () => setPlacementMode("ramp"));
     moveButton.addEventListener("click", () => setTransformMode("translate"));
     rotateButton.addEventListener("click", () => setTransformMode("rotate"));
     scaleButton.addEventListener("click", () => setTransformMode("scale"));

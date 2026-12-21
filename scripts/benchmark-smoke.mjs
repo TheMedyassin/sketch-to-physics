@@ -570,10 +570,92 @@ try {
     throw new Error("Clearing the scene should leave the inspector in its empty state.");
   }
 
+  // Platforms and ramps are editor-placeable static bodies, not falling primitives.
+  await page.locator("#add-platform").click();
+  if (await viewportCanvas.getAttribute("data-placement-mode") !== "platform") {
+    throw new Error("Platform button did not enter placement mode.");
+  }
+  await page.mouse.move(centerX + 65, centerY + 55);
+  await page.mouse.click(centerX + 65, centerY + 55);
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "1 object"
+      && document.querySelector("#viewport canvas")?.dataset.selectedBody,
+    null,
+    { timeout: 5000 }
+  );
+  if (await page.locator("#inspector-object-type").textContent() !== "PLATFORM") {
+    throw new Error("A placed platform should be selectable in the Object Inspector.");
+  }
+  let selectedMotionType = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getMotionType() ?? null);
+  if (selectedMotionType !== "static") {
+    throw new Error(`Platforms must use static Jolt bodies; received ${selectedMotionType}.`);
+  }
+  const platformBeforeRun = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
+  await page.locator("#run-simulation").click();
+  await delay(250);
+  await page.locator("#pause-simulation").click();
+  const platformAfterRun = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
+  if (!platformBeforeRun || !platformAfterRun
+    || Math.abs(platformAfterRun.position[1] - platformBeforeRun.position[1]) > 0.001) {
+    throw new Error("A placed platform moved during simulation; it must remain static.");
+  }
+  console.log("[smoke] Static platform placement and simulation behaviour passed.");
+  await page.locator("#clear-scene").click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "0 objects",
+    null,
+    { timeout: 5000 }
+  );
+
+  await page.locator("#add-ramp").click();
+  if (await viewportCanvas.getAttribute("data-placement-mode") !== "ramp") {
+    throw new Error("Ramp button did not enter placement mode.");
+  }
+  await page.mouse.move(centerX + 65, centerY + 55);
+  await page.mouse.click(centerX + 65, centerY + 55);
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "1 object"
+      && document.querySelector("#viewport canvas")?.dataset.selectedBody,
+    null,
+    { timeout: 5000 }
+  );
+  if (await page.locator("#inspector-object-type").textContent() !== "RAMP") {
+    throw new Error("A placed ramp should be selectable in the Object Inspector.");
+  }
+  selectedMotionType = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getMotionType() ?? null);
+  if (selectedMotionType !== "static") {
+    throw new Error(`Ramps must use static Jolt bodies; received ${selectedMotionType}.`);
+  }
+  const rampBeforeRun = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
+  if (!rampBeforeRun) throw new Error("The placed ramp has no transform.");
+  const [rampQx, rampQy, rampQz, rampQw] = rampBeforeRun.quaternion;
+  const rampAngleDegrees = Math.atan2(
+    2 * (rampQw * rampQz + rampQx * rampQy),
+    1 - 2 * (rampQy * rampQy + rampQz * rampQz)
+  ) * 180 / Math.PI;
+  if (Math.abs(rampAngleDegrees - 18) > 0.5) {
+    throw new Error(`The ramp should start with an 18-degree incline; received ${rampAngleDegrees.toFixed(2)}.`);
+  }
+  await page.locator("#run-simulation").click();
+  await delay(250);
+  await page.locator("#pause-simulation").click();
+  const rampAfterRun = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
+  if (!rampAfterRun
+    || Math.abs(rampAfterRun.position[1] - rampBeforeRun.position[1]) > 0.001) {
+    throw new Error("A placed ramp moved during simulation; it must remain static.");
+  }
+  console.log("[smoke] Static ramp placement, initial incline and simulation behaviour passed.");
+  await page.locator("#clear-scene").click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "0 objects",
+    null,
+    { timeout: 5000 }
+  );
+
   if (pageErrors.length > 0) {
     throw new Error(`Browser reported errors in the main workspace:\\n${pageErrors.join("\\n")}`);
   }
-  console.log("[smoke] Main workspace passed: click-to-place, selection, transform-mode switching, deletion, run, pause, and clear.");
+  console.log("[smoke] Main workspace passed: click-to-place, selection, transform-mode switching, deletion, run, pause, clear, static platforms and ramps.");
 
 } finally {
   // Stop the browser process and preview server even if an assertion fails.
