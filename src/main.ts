@@ -629,7 +629,12 @@ if (!WebGL.isWebGL2Available()) {
                 ((x - bounds.left) / bounds.width) * 2 - 1,
                 -(((y - bounds.top) / bounds.height) * 2 - 1)
               );
-              transformControls.pointerHover(ndc);
+              // Three.js runtime expects an NDC Vector2 here; the published
+              // declaration incorrectly types this internal helper as PointerEvent.
+              const controlsWithNdcHover = transformControls as unknown as {
+                pointerHover(pointer: THREE.Vector2): void;
+              };
+              controlsWithNdcHover.pointerHover(ndc);
               if (transformControls.axis !== axis) continue;
 
               const hit = raycaster.intersectObject(picker, true)
