@@ -16,10 +16,10 @@ The current workspace is an early editor foundation. You can add boxes, spheres 
 
 The project uses TypeScript, Three.js for rendering and Jolt Physics for the live workspace. Rapier remains in a separate benchmark page for repeatable engine comparisons.
 
-Install dependencies and start the development server:
+Install the exact dependency versions recorded in `package-lock.json`, then start the development server:
 
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
