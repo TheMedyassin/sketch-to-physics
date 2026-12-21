@@ -37,10 +37,10 @@ npx playwright install chromium
 npm run test:benchmark
 ```
 
-The browser test covers the Jolt adapter, Rapier/Jolt benchmark workloads, graphics presets, camera navigation and the current editor controls. GitHub Actions runs the same checks before publishing the site.
+The browser test covers the Jolt adapter, Rapier/Jolt benchmark workloads, graphics presets, camera navigation, gizmo axis dragging and direct Object Inspector edits. GitHub Actions runs the same checks before publishing the site.
 
 ## Current scope
 
-This is still an early foundation. The object inspector, editable physical material properties, platforms and ramps, undo/redo, and local experiment saving are planned work rather than features of the current release.
+This is still an early foundation. The first Object Inspector supports direct position, rotation and shape-aware scale editing. Editable physical material properties, platforms and ramps, undo/redo, and local experiment saving remain planned work.
 
 The project runs in the browser and does not require an account or a backend service.
