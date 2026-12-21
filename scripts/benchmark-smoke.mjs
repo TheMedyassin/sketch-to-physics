@@ -481,7 +481,18 @@ try {
   if (!inspectorTransform || Math.abs(inspectorTransform.scale[0] - 1.5) > 0.01) {
     throw new Error(`Object Inspector did not apply Scale X: ${JSON.stringify(inspectorTransform)}`);
   }
-  console.log("[smoke] Object Inspector passed: selected-object identity, editable position/rotation/scale, and box scaling.");
+
+  await page.locator("#physics-friction").fill("0.25");
+  await page.locator("#physics-friction").press("Tab");
+  await page.locator("#physics-restitution").fill("0.75");
+  await page.locator("#physics-restitution").press("Tab");
+  const nativeMaterial = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getMaterial() ?? null);
+  if (!nativeMaterial
+    || Math.abs(nativeMaterial.friction - 0.25) > 0.001
+    || Math.abs(nativeMaterial.restitution - 0.75) > 0.001) {
+    throw new Error(`Object Inspector did not update native Jolt material values: ${JSON.stringify(nativeMaterial)}`);
+  }
+  console.log("[smoke] Object Inspector passed: selected-object identity, editable transforms, scale and native Jolt material properties.");
 
   await page.locator("#add-sphere").click();
   if (await viewportCanvas.getAttribute("data-placement-mode") !== "sphere") {
@@ -527,6 +538,12 @@ try {
     throw new Error(`Sphere scale must remain uniform when edited in the inspector: ${JSON.stringify(sphereTransform)}`);
   }
   console.log("[smoke] Object Inspector preserved uniform sphere scaling.");
+  const sphereMaterial = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getMaterial() ?? null);
+  if (!sphereMaterial
+    || Math.abs(sphereMaterial.friction - 0.68) > 0.001
+    || Math.abs(sphereMaterial.restitution - 0.02) > 0.001) {
+    throw new Error(`A new object should keep its default Jolt material values: ${JSON.stringify(sphereMaterial)}`);
+  }
 
   await page.locator("#run-simulation").click();
   await page.waitForFunction(
