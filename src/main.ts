@@ -1105,15 +1105,23 @@ if (!WebGL.isWebGL2Available()) {
           return { undo: undoHistory.length, redo: redoHistory.length };
         },
         getBodies() {
-          return visibleBodies.map((body) => ({
-            type: body.type,
-            motionType: body.motionType,
-            position: body.mesh.position.toArray() as [number, number, number],
-            quaternion: body.mesh.quaternion.toArray() as [number, number, number, number],
-            scale: body.mesh.scale.toArray() as [number, number, number],
-            friction: body.friction,
-            restitution: body.restitution
-          }));
+          return visibleBodies.map((body) => {
+            const nativeTransform = physicsWorld?.readTransform(body.handle);
+            const nativeMaterial = physicsWorld?.readMaterial(body.handle);
+            return {
+              type: body.type,
+              motionType: physicsWorld?.readMotionType(body.handle) ?? body.motionType,
+              position: nativeTransform
+                ? [nativeTransform.position.x, nativeTransform.position.y, nativeTransform.position.z] as [number, number, number]
+                : body.mesh.position.toArray() as [number, number, number],
+              quaternion: nativeTransform
+                ? [nativeTransform.rotation.x, nativeTransform.rotation.y, nativeTransform.rotation.z, nativeTransform.rotation.w] as [number, number, number, number]
+                : body.mesh.quaternion.toArray() as [number, number, number, number],
+              scale: body.mesh.scale.toArray() as [number, number, number],
+              friction: nativeMaterial?.friction ?? body.friction,
+              restitution: nativeMaterial?.restitution ?? body.restitution
+            };
+          });
         },
         getDragDelta(mode, axis, worldPoint) {
           if (!selectedBody || !transformControls) return null;
