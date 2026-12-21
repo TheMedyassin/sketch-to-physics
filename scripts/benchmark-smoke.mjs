@@ -509,6 +509,21 @@ try {
     }
   }
 
+  const gizmoTransformBeforeUndo = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
+  await undoAction.click();
+  const gizmoTransformAfterUndo = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
+  if (!gizmoTransformBeforeUndo || !gizmoTransformAfterUndo
+    || Math.abs(gizmoTransformBeforeUndo.scale[2] - gizmoTransformAfterUndo.scale[2]) < 0.015) {
+    throw new Error("Undo did not revert the most recent Scale Z gizmo drag.");
+  }
+  await redoAction.click();
+  const gizmoTransformAfterRedo = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
+  if (!gizmoTransformAfterRedo
+    || Math.abs(gizmoTransformAfterRedo.scale[2] - gizmoTransformBeforeUndo.scale[2]) > 0.015) {
+    throw new Error("Redo did not restore the Scale Z gizmo drag.");
+  }
+  console.log("[smoke] TransformControls gizmo drag Undo/Redo passed.");
+
   // The inspector must edit the selected object and keep Jolt-backed transforms in sync.
   if (!await page.locator("#inspector-content").isVisible()
     || await page.locator("#inspector-object-type").textContent() !== "BOX") {
@@ -536,6 +551,24 @@ try {
   const yawDegrees = Math.atan2(2 * (qw * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz)) * 180 / Math.PI;
   if (Math.abs(yawDegrees - 35) > 0.5) {
     throw new Error(`Object Inspector did not apply Rotation Z: ${yawDegrees} degrees`);
+  }
+  await undoAction.click();
+  let rotationAfterUndo = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getBodies()[0]?.quaternion ?? null);
+  const originalInspectorYaw = rotationAfterUndo
+    ? Math.atan2(2 * (rotationAfterUndo[3] * rotationAfterUndo[2] + rotationAfterUndo[0] * rotationAfterUndo[1]),
+      1 - 2 * (rotationAfterUndo[1] * rotationAfterUndo[1] + rotationAfterUndo[2] * rotationAfterUndo[2])) * 180 / Math.PI
+    : Number.NaN;
+  if (!Number.isFinite(originalInspectorYaw) || Math.abs(originalInspectorYaw - 35) < 0.5) {
+    throw new Error("Undo did not revert the Object Inspector rotation.");
+  }
+  await redoAction.click();
+  rotationAfterUndo = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getBodies()[0]?.quaternion ?? null);
+  const redoneInspectorYaw = rotationAfterUndo
+    ? Math.atan2(2 * (rotationAfterUndo[3] * rotationAfterUndo[2] + rotationAfterUndo[0] * rotationAfterUndo[1]),
+      1 - 2 * (rotationAfterUndo[1] * rotationAfterUndo[1] + rotationAfterUndo[2] * rotationAfterUndo[2])) * 180 / Math.PI
+    : Number.NaN;
+  if (!Number.isFinite(redoneInspectorYaw) || Math.abs(redoneInspectorYaw - 35) > 0.5) {
+    throw new Error("Redo did not restore the Object Inspector rotation.");
   }
 
   const scaleBeforeInspector = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getBodies()[0]?.scale[0] ?? null);
@@ -712,6 +745,22 @@ try {
   if (selectedMotionType !== "static") {
     throw new Error(`Platforms must use static Jolt bodies; received ${selectedMotionType}.`);
   }
+  await undoAction.click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "0 objects",
+    null,
+    { timeout: 5000 }
+  );
+  await redoAction.click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "1 object",
+    null,
+    { timeout: 5000 }
+  );
+  selectedMotionType = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getMotionType() ?? null);
+  if (selectedMotionType !== "static") {
+    throw new Error("Redo must recreate a platform as a native static Jolt body.");
+  }
   const platformBeforeRun = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
   await page.locator("#run-simulation").click();
   await delay(250);
@@ -747,6 +796,22 @@ try {
   selectedMotionType = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getMotionType() ?? null);
   if (selectedMotionType !== "static") {
     throw new Error(`Ramps must use static Jolt bodies; received ${selectedMotionType}.`);
+  }
+  await undoAction.click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "0 objects",
+    null,
+    { timeout: 5000 }
+  );
+  await redoAction.click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "1 object",
+    null,
+    { timeout: 5000 }
+  );
+  selectedMotionType = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getMotionType() ?? null);
+  if (selectedMotionType !== "static") {
+    throw new Error("Redo must recreate a ramp as a native static Jolt body.");
   }
   const rampBeforeRun = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
   if (!rampBeforeRun) throw new Error("The placed ramp has no transform.");
