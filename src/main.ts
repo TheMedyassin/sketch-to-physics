@@ -35,6 +35,8 @@ const inspectorContent = getRequiredElement<HTMLDivElement>("#inspector-content"
 const inspectorObjectType = getRequiredElement<HTMLSpanElement>("#inspector-object-type");
 const inspectorObjectName = getRequiredElement<HTMLSpanElement>("#inspector-object-name");
 const inspectorObjectId = getRequiredElement<HTMLSpanElement>("#inspector-object-id");
+const inspectorFriction = getRequiredElement<HTMLInputElement>("#physics-friction");
+const inspectorRestitution = getRequiredElement<HTMLInputElement>("#physics-restitution");
 
 type InspectorFieldGroup = "position" | "rotation" | "scale";
 type InspectorAxis = "x" | "y" | "z";
@@ -58,7 +60,9 @@ const inspectorFields: Record<InspectorFieldGroup, Record<InspectorAxis, HTMLInp
 const inspectorInputs = [
   inspectorFields.position.x, inspectorFields.position.y, inspectorFields.position.z,
   inspectorFields.rotation.x, inspectorFields.rotation.y, inspectorFields.rotation.z,
-  inspectorFields.scale.x, inspectorFields.scale.y, inspectorFields.scale.z
+  inspectorFields.scale.x, inspectorFields.scale.y, inspectorFields.scale.z,
+  inspectorFriction,
+  inspectorRestitution
 ];
 
 const addButtons = [addBoxButton, addSphereButton, addCylinderButton];
@@ -87,6 +91,9 @@ type VisibleBody = {
   type: ObjectType;
   /** Last scale successfully installed in the physics collider. */
   physicsScale: THREE.Vector3;
+  /** Material values mirrored from the native Jolt body. */
+  friction: number;
+  restitution: number;
 };
 
 let physicsWorld: JoltPhysicsWorld | null = null;
@@ -152,6 +159,8 @@ function updateInspector(force = false): void {
   inspectorFields.scale.x.value = formatValue(body.mesh.scale.x);
   inspectorFields.scale.y.value = formatValue(body.mesh.scale.y);
   inspectorFields.scale.z.value = formatValue(body.mesh.scale.z);
+  inspectorFriction.value = formatValue(body.friction);
+  inspectorRestitution.value = formatValue(body.restitution);
 }
 
 // Apply a numeric edit to both the render mesh and its native Jolt body.
@@ -236,6 +245,39 @@ function commitInspectorField(group: InspectorFieldGroup, axis: InspectorAxis, v
 
   updateInspector(true);
   setSceneStatus(`${group[0]!.toUpperCase()}${group.slice(1)} ${axis.toUpperCase()} updated`);
+}
+
+// Commit a single material edit to Jolt and keep the selected-object cache in sync.
+function commitMaterialField(field: "friction" | "restitution", value: number): void {
+  const body = selectedBody;
+  if (!body || !physicsWorld) return;
+
+  if (!Number.isFinite(value)) {
+    updateInspector(true);
+    setSceneStatus("Enter a valid material value");
+    return;
+  }
+
+  pauseSimulation();
+  const nextMaterial = {
+    friction: body.friction,
+    restitution: body.restitution
+  };
+  nextMaterial[field] = THREE.MathUtils.clamp(value, 0, 1);
+
+  try {
+    physicsWorld.setMaterial(body.handle, nextMaterial);
+    body.friction = nextMaterial.friction;
+    body.restitution = nextMaterial.restitution;
+  } catch (error) {
+    console.error("Unable to update the selected object's physics material:", error);
+    setSceneStatus("Material was not applied; the previous values were restored");
+    updateInspector(true);
+    return;
+  }
+
+  updateInspector(true);
+  setSceneStatus(`${field === "friction" ? "Friction" : "Restitution"} updated`);
 }
 
 function showViewportError(content: HTMLElement | string): void {
@@ -463,13 +505,22 @@ function addShape(type: ObjectType, position: THREE.Vector3): VisibleBody | null
   mesh.position.copy(position);
 
   try {
+    const friction = 0.68;
+    const restitution = 0.02;
     const handle = physicsWorld.createBody({
       shape: definition.shape,
       position: { x: position.x, y: position.y, z: position.z },
-      friction: 0.68,
-      restitution: 0.02
+      friction,
+      restitution
     });
-    const body: VisibleBody = { handle, mesh, type, physicsScale: new THREE.Vector3(1, 1, 1) };
+    const body: VisibleBody = {
+      handle,
+      mesh,
+      type,
+      physicsScale: new THREE.Vector3(1, 1, 1),
+      friction,
+      restitution
+    };
     activeScene.add(mesh);
     visibleBodies.push(body);
     updateBodyCount();
@@ -745,6 +796,7 @@ if (!WebGL.isWebGL2Available()) {
       findHandlePoint(mode: TestTransformMode, axis: TestTransformAxis): TestTransformPoint | null;
       getTransform(): TestTransformSnapshot | null;
       getActiveAxis(): string | null;
+      getMaterial(): { friction: number; restitution: number } | null;
       getDragDelta(
         mode: TestTransformMode,
         axis: TestTransformAxis,
@@ -816,6 +868,10 @@ if (!WebGL.isWebGL2Available()) {
         },
         getActiveAxis() {
           return transformControls?.axis ?? null;
+        },
+        getMaterial() {
+          if (!selectedBody || !physicsWorld) return null;
+          return physicsWorld.readMaterial(selectedBody.handle);
         },
         getDragDelta(mode, axis, worldPoint) {
           if (!selectedBody || !transformControls) return null;
@@ -1130,6 +1186,25 @@ if (!WebGL.isWebGL2Available()) {
           }
         });
       }
+    }
+
+    for (const [input, field] of [
+      [inspectorFriction, "friction"],
+      [inspectorRestitution, "restitution"]
+    ] as const) {
+      input.addEventListener("change", () => {
+        commitMaterialField(field, input.valueAsNumber);
+      });
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          input.blur();
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          updateInspector(true);
+          input.blur();
+        }
+      });
     }
 
     updateInspector(true);
