@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 # Keep main deployments separate from pull-request validation runs.
 concurrency:
@@ -26,8 +26,25 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 26
+      # Bootstrap the lockfile on this same-repository PR branch once. The
+      # generated file is committed so all later builds use the exact graph.
+      - name: Commit generated dependency lockfile
+        if: github.event_name == 'pull_request'
+        run: |
+          if [ ! -f package-lock.json ]; then
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            # PR workflows check out a synthetic merge commit. Switch to the
+            # actual PR branch before pushing the generated lockfile.
+            git fetch origin "${GITHUB_HEAD_REF}"
+            git switch --create "${GITHUB_HEAD_REF}" --track "origin/${GITHUB_HEAD_REF}"
+            git add package-lock.json
+            git commit -m "chore: add npm dependency lockfile"
+            git push origin "${GITHUB_HEAD_REF}"
+          fi
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Type-check and build
         run: npm run build
       - name: Install Chromium
