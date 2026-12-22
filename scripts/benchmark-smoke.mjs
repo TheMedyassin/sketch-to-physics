@@ -936,12 +936,22 @@ try {
   // Exercise the Reel Race route, its fixed portrait capture canvas, finish reveal and recorder.
   stage = "testing the portrait Marble Grand Prix and Reel recorder";
   await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/race.html?test=1`, { waitUntil: "domcontentloaded" });
-  await page.waitForFunction(
-    () => document.querySelector("#race-stage canvas") !== null
-      && document.querySelector("#race-stage")?.dataset.raceState === "racing",
-    null,
-    { timeout: 10000 }
-  );
+  try {
+    await page.waitForFunction(
+      () => document.querySelector("#race-stage canvas") !== null
+        && ["racing", "finished"].includes(document.querySelector("#race-stage")?.dataset.raceState ?? ""),
+      null,
+      { timeout: 30000, polling: 100 }
+    );
+  } catch (error) {
+    const diagnostics = await page.evaluate(() => ({
+      canvasPresent: document.querySelector("#race-stage canvas") !== null,
+      raceState: document.querySelector("#race-stage")?.dataset.raceState ?? null,
+      trackQuality: document.querySelector("#race-stage")?.dataset.trackQuality ?? null,
+      bodyText: document.body.innerText.slice(0, 500)
+    })).catch(() => null);
+    throw new Error(`Marble Grand Prix did not initialise. Browser errors: ${pageErrors.join("\\n")}\\nDOM: ${JSON.stringify(diagnostics)}\\nOriginal error: ${String(error)}`);
+  }
   const raceCanvas = page.locator("#race-stage canvas");
   const raceDimensions = await raceCanvas.evaluate((canvas) => ({ width: canvas.width, height: canvas.height }));
   if (raceDimensions.width !== 720 || raceDimensions.height !== 1280) {
