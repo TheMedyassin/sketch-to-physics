@@ -982,8 +982,13 @@ try {
     || raceDiagnostics.marbles?.length !== 2
     || raceDiagnostics.marbles.some((marble) =>
       !Number.isFinite(marble.distanceFromExpectedRollingCentre)
-      || marble.distanceFromExpectedRollingCentre > 0.85
-    )) {
+      || marble.distanceFromExpectedRollingCentre > 0.16
+    )
+    || Math.abs(raceDiagnostics.marbles[0].y - raceDiagnostics.marbles[1].y) > 0.8
+    || Math.hypot(
+      raceDiagnostics.marbles[0].x - raceDiagnostics.marbles[1].x,
+      raceDiagnostics.marbles[0].z - raceDiagnostics.marbles[1].z
+    ) < 1.2) {
     throw new Error(`The rebuilt course or marble start/contact diagnostics are invalid: ${JSON.stringify(raceDiagnostics)}`);
   }
   await page.locator("#record-race").click();
