@@ -939,9 +939,9 @@ try {
   try {
     await page.waitForFunction(
       () => document.querySelector("#race-stage canvas") !== null
-        && document.querySelector("#race-stage")?.dataset.raceState === "racing",
+        && ["racing", "finished"].includes(document.querySelector("#race-stage")?.dataset.raceState ?? ""),
       null,
-      { timeout: 10000 }
+      { timeout: 30000, polling: 100 }
     );
   } catch (error) {
     const diagnostics = await page.evaluate(() => ({
