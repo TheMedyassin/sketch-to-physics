@@ -638,7 +638,7 @@ scene.add(launchSupports);
 const launchSupportFrames = [
   { z: 10, beamY: 60.5 },
   { z: 0, beamY: 57.5 },
-  { z: -10, beamY: 51.5 }
+  { z: -10, beamY: 53.5 }
 ];
 for (const frame of launchSupportFrames) {
   const postTop = frame.beamY;
