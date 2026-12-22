@@ -2,6 +2,17 @@ import * as THREE from "three";
 import WebGL from "three/addons/capabilities/WebGL.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import type { JoltPhysicsWorld, PhysicsBodyHandle, PhysicsShape } from "./physics/jolt-world";
+import {
+  createExperimentId,
+  MAX_SAVED_EXPERIMENTS,
+  readSavedExperiments,
+  writeSavedExperiments,
+  type ExperimentBodySnapshot,
+  type ExperimentMotionType,
+  type ExperimentObjectType,
+  type ExperimentSceneSnapshot,
+  type SavedExperiment
+} from "./experiments";
 import "./style.css";
 
 function getRequiredElement<T extends HTMLElement>(selector: string): T {
@@ -18,6 +29,11 @@ const engineStatus = getRequiredElement<HTMLSpanElement>("#engine-status");
 const sceneStatus = getRequiredElement<HTMLSpanElement>("#scene-status");
 const simulationStatus = getRequiredElement<HTMLSpanElement>("#simulation-status");
 const bodyCountLabel = getRequiredElement<HTMLSpanElement>("#body-count");
+const experimentTitle = getRequiredElement<HTMLSpanElement>("#experiment-title");
+const experimentsCountLabel = getRequiredElement<HTMLSpanElement>("#experiments-count");
+const experimentNameInput = getRequiredElement<HTMLInputElement>("#experiment-name");
+const experimentSelect = getRequiredElement<HTMLSelectElement>("#experiment-select");
+const experimentStatus = getRequiredElement<HTMLParagraphElement>("#experiment-status");
 
 const addBoxButton = getRequiredElement<HTMLButtonElement>("#add-box");
 const addSphereButton = getRequiredElement<HTMLButtonElement>("#add-sphere");
@@ -33,6 +49,9 @@ const scaleButton = getRequiredElement<HTMLButtonElement>("#scale-tool");
 const deleteButton = getRequiredElement<HTMLButtonElement>("#delete-object");
 const undoButton = getRequiredElement<HTMLButtonElement>("#undo-action");
 const redoButton = getRequiredElement<HTMLButtonElement>("#redo-action");
+const saveExperimentButton = getRequiredElement<HTMLButtonElement>("#save-experiment");
+const loadExperimentButton = getRequiredElement<HTMLButtonElement>("#load-experiment");
+const deleteExperimentButton = getRequiredElement<HTMLButtonElement>("#delete-experiment");
 const graphicsQualitySelect = getRequiredElement<HTMLSelectElement>("#graphics-quality");
 const inspectorEmpty = getRequiredElement<HTMLDivElement>("#inspector-empty");
 const inspectorContent = getRequiredElement<HTMLDivElement>("#inspector-content");
@@ -80,6 +99,9 @@ const allToolbarButtons = [
   deleteButton,
   undoButton,
   redoButton,
+  saveExperimentButton,
+  loadExperimentButton,
+  deleteExperimentButton,
   graphicsQualitySelect
 ];
 
@@ -89,8 +111,8 @@ const MAX_FRAME_DELTA = 0.1;
 const MAX_SUBSTEPS_PER_FRAME = 5;
 const RAMP_SLOPE_ANGLE = THREE.MathUtils.degToRad(18);
 
-type ObjectType = "box" | "sphere" | "cylinder" | "platform" | "ramp";
-type BodyMotionType = "static" | "dynamic";
+type ObjectType = ExperimentObjectType;
+type BodyMotionType = ExperimentMotionType;
 type TransformMode = "translate" | "rotate" | "scale";
 
 type VisibleBody = {
@@ -105,20 +127,8 @@ type VisibleBody = {
   restitution: number;
 };
 
-type BodySnapshot = {
-  type: ObjectType;
-  motionType: BodyMotionType;
-  position: [number, number, number];
-  quaternion: [number, number, number, number];
-  scale: [number, number, number];
-  friction: number;
-  restitution: number;
-};
-
-type SceneSnapshot = {
-  bodies: BodySnapshot[];
-  selectedIndex: number | null;
-};
+type BodySnapshot = ExperimentBodySnapshot;
+type SceneSnapshot = ExperimentSceneSnapshot;
 
 let physicsWorld: JoltPhysicsWorld | null = null;
 let workspaceCanvas: HTMLCanvasElement | null = null;
@@ -138,6 +148,9 @@ const visibleBodies: VisibleBody[] = [];
 const undoHistory: SceneSnapshot[] = [];
 const redoHistory: SceneSnapshot[] = [];
 const MAX_HISTORY_STEPS = 50;
+const savedExperiments: SavedExperiment[] = [];
+let activeExperimentId: string | null = null;
+let activeExperimentName: string | null = null;
 let transformDragSnapshot: SceneSnapshot | null = null;
 let activeScene: THREE.Scene | null = null;
 
@@ -147,6 +160,56 @@ function setEngineStatus(value: string): void {
 
 function setSceneStatus(value: string): void {
   sceneStatus.textContent = value;
+}
+
+function setExperimentStatus(value: string): void {
+  experimentStatus.textContent = value;
+}
+
+function updateExperimentControls(): void {
+  const ready = physicsWorld !== null;
+  const selectedId = experimentSelect.value;
+  const hasSelectedExperiment = savedExperiments.some((experiment) => experiment.id === selectedId);
+
+  experimentNameInput.disabled = !ready;
+  saveExperimentButton.disabled = !ready;
+  loadExperimentButton.disabled = !ready || !hasSelectedExperiment;
+  deleteExperimentButton.disabled = !ready || !hasSelectedExperiment;
+}
+
+function renderSavedExperiments(preferredId = experimentSelect.value): void {
+  const items = [...savedExperiments].sort((left, right) => right.updatedAt - left.updatedAt);
+  experimentSelect.replaceChildren();
+
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = items.length > 0 ? "Choose a saved experiment" : "No saved experiments";
+  experimentSelect.append(placeholder);
+
+  for (const experiment of items) {
+    const option = document.createElement("option");
+    option.value = experiment.id;
+    option.textContent = `${experiment.name} · ${new Date(experiment.updatedAt).toLocaleString()}`;
+    experimentSelect.append(option);
+  }
+
+  experimentsCountLabel.textContent = `${savedExperiments.length} / ${MAX_SAVED_EXPERIMENTS} saved`;
+  experimentSelect.value = items.some((experiment) => experiment.id === preferredId) ? preferredId : "";
+  updateExperimentControls();
+}
+
+function initialiseSavedExperiments(): void {
+  try {
+    savedExperiments.splice(0, savedExperiments.length, ...readSavedExperiments());
+    renderSavedExperiments();
+    setExperimentStatus(savedExperiments.length > 0
+      ? `${savedExperiments.length} saved experiment${savedExperiments.length === 1 ? "" : "s"} available on this device.`
+      : "Your experiments stay on this device.");
+  } catch (error) {
+    console.warn("Unable to read browser-local experiments:", error);
+    renderSavedExperiments();
+    setExperimentStatus("Browser storage is unavailable. Your experiments cannot be loaded here.");
+  }
 }
 
 function captureSceneSnapshot(): SceneSnapshot {
@@ -383,6 +446,7 @@ function updateToolbar(): void {
   deleteButton.disabled = !ready || selectedBody === null;
   undoButton.disabled = !ready || undoHistory.length === 0;
   redoButton.disabled = !ready || redoHistory.length === 0;
+  updateExperimentControls();
 }
 
 function setPlacementButtonState(type: ObjectType | null): void {
@@ -748,6 +812,98 @@ function redoEdit(): void {
   if (undoHistory.length > MAX_HISTORY_STEPS) undoHistory.shift();
   updateToolbar();
   setSceneStatus("Redo applied");
+}
+
+function saveExperiment(): void {
+  if (!physicsWorld) return;
+  pauseSimulation();
+
+  const name = experimentNameInput.value.trim();
+  if (name.length === 0) {
+    setExperimentStatus("Enter a name before saving your experiment.");
+    experimentNameInput.focus();
+    return;
+  }
+  if (name.length > 40) {
+    setExperimentStatus("Experiment names must be 40 characters or fewer.");
+    return;
+  }
+
+  const now = Date.now();
+  const existingIndex = savedExperiments.findIndex((experiment) => experiment.id === activeExperimentId);
+  if (existingIndex < 0 && savedExperiments.length >= MAX_SAVED_EXPERIMENTS) {
+    setExperimentStatus(`You have reached the ${MAX_SAVED_EXPERIMENTS}-experiment limit. Delete a saved experiment before adding another.`);
+    return;
+  }
+
+  const previous = existingIndex >= 0 ? savedExperiments[existingIndex]! : null;
+  const saved: SavedExperiment = {
+    id: previous?.id ?? createExperimentId(),
+    name,
+    createdAt: previous?.createdAt ?? now,
+    updatedAt: now,
+    scene: captureSceneSnapshot()
+  };
+  const next = [...savedExperiments];
+  if (existingIndex >= 0) next[existingIndex] = saved;
+  else next.push(saved);
+
+  try {
+    writeSavedExperiments(next);
+    savedExperiments.splice(0, savedExperiments.length, ...next);
+    activeExperimentId = saved.id;
+    activeExperimentName = saved.name;
+    experimentTitle.textContent = saved.name;
+    experimentNameInput.value = saved.name;
+    renderSavedExperiments(saved.id);
+    setExperimentStatus(`Saved “${saved.name}” on this device.`);
+  } catch (error) {
+    console.error("Unable to save this experiment:", error);
+    setExperimentStatus("Could not save this experiment. Check available browser storage and try again.");
+  }
+}
+
+function loadExperiment(): void {
+  if (!physicsWorld) return;
+  const saved = savedExperiments.find((experiment) => experiment.id === experimentSelect.value);
+  if (!saved) {
+    setExperimentStatus("Choose a saved experiment to load.");
+    return;
+  }
+
+  pauseSimulation();
+  const previousScene = captureSceneSnapshot();
+  if (!applyHistorySnapshot(saved.scene, previousScene)) {
+    setExperimentStatus("This saved experiment could not be loaded; the previous scene was restored.");
+    return;
+  }
+
+  recordHistory(previousScene);
+  activeExperimentId = saved.id;
+  activeExperimentName = saved.name;
+  experimentTitle.textContent = saved.name;
+  experimentNameInput.value = saved.name;
+  setExperimentStatus(`Loaded “${saved.name}”. You can undo this load with Undo or Ctrl+Z.`);
+  updateToolbar();
+}
+
+function deleteExperiment(): void {
+  const selectedId = experimentSelect.value;
+  if (!selectedId) return;
+  const saved = savedExperiments.find((experiment) => experiment.id === selectedId);
+  if (!saved) return;
+
+  const next = savedExperiments.filter((experiment) => experiment.id !== selectedId);
+  try {
+    writeSavedExperiments(next);
+    savedExperiments.splice(0, savedExperiments.length, ...next);
+    if (activeExperimentId === selectedId) activeExperimentId = null;
+    renderSavedExperiments();
+    setExperimentStatus(`Deleted saved record “${saved.name}”. The open scene was not changed.`);
+  } catch (error) {
+    console.error("Unable to delete this saved experiment:", error);
+    setExperimentStatus("Could not delete the saved experiment. Browser storage may be unavailable.");
+  }
 }
 
 function clearScene(): void {
@@ -1465,6 +1621,16 @@ if (!WebGL.isWebGL2Available()) {
     deleteButton.addEventListener("click", deleteSelectedBody);
     undoButton.addEventListener("click", undoEdit);
     redoButton.addEventListener("click", redoEdit);
+    saveExperimentButton.addEventListener("click", saveExperiment);
+    loadExperimentButton.addEventListener("click", loadExperiment);
+    deleteExperimentButton.addEventListener("click", deleteExperiment);
+    experimentSelect.addEventListener("change", updateExperimentControls);
+    experimentNameInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        saveExperiment();
+      }
+    });
     runButton.addEventListener("click", startSimulation);
     pauseButton.addEventListener("click", pauseSimulation);
     clearButton.addEventListener("click", clearScene);
@@ -1513,6 +1679,7 @@ if (!WebGL.isWebGL2Available()) {
     }
 
     updateInspector(true);
+    initialiseSavedExperiments();
     updateToolbar();
     updateBodyCount();
     setEngineStatus("Loading Jolt physics…");
