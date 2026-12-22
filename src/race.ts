@@ -222,6 +222,19 @@ function createLaneCurve(sign: number): THREE.CatmullRomCurve3 {
 }
 
 const laneCurves = [createLaneCurve(-1), createLaneCurve(1)];
+const laneTrimCurves = [-1, 1].map((sign) => {
+  const points: THREE.Vector3[] = [];
+  for (let i = 0; i <= 320; i += 1) {
+    const t = i / 320;
+    const frame = frameAt(t);
+    points.push(
+      frame.point.clone()
+        .addScaledVector(frame.side, laneOffset(t) * sign)
+        .addScaledVector(frame.up, 0.335)
+    );
+  }
+  return new THREE.CatmullRomCurve3(points, false, "centripetal", 0.3);
+});
 
 function createBrushedMetalTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
@@ -410,8 +423,8 @@ for (const sign of [-1, 1]) {
 }
 
 track.add(
-  new THREE.Mesh(new THREE.TubeGeometry(laneCurves[0], 540, 0.032, 8, false), cyanMaterial),
-  new THREE.Mesh(new THREE.TubeGeometry(laneCurves[1], 540, 0.032, 8, false), pinkMaterial)
+  new THREE.Mesh(new THREE.TubeGeometry(laneTrimCurves[0]!, 540, 0.032, 8, false), cyanMaterial),
+  new THREE.Mesh(new THREE.TubeGeometry(laneTrimCurves[1]!, 540, 0.032, 8, false), pinkMaterial)
 );
 
 function addDividerSegment(start: number, end: number): void {
@@ -869,8 +882,6 @@ function updateRace(now: number, delta: number): void {
   camera.position.lerp(desiredCamera, 1 - Math.pow(0.001, delta));
   camera.lookAt(lookTarget);
   ambientGlow.position.copy(midpoint).add(new THREE.Vector3(0, 9, -5));
-  cyanEnergy.uniforms.uTime.value = now * 0.001;
-  pinkEnergy.uniforms.uTime.value = now * 0.001;
   cyanLight.intensity = 82 + Math.sin(now * 0.003) * 12;
   pinkLight.intensity = 76 + Math.cos(now * 0.0032) * 12;
 }
