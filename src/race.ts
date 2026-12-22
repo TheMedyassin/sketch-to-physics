@@ -369,7 +369,7 @@ function buildRollingSamples(sign: number): THREE.Vector3[] {
   for (let i = 0; i <= SAMPLE_COUNT; i += 1) {
     const point = centreCurve.getPointAt(i / SAMPLE_COUNT);
     point
-      .addScaledVector(centreFrames.sides[i]!, sign * 1.25)
+      .add(vector(sign * 1.25, 0, 0))
       .addScaledVector(centreFrames.ups[i]!, 0.12 + MARBLE_RADIUS + 0.002);
     samples.push(point);
   }
@@ -404,7 +404,7 @@ function buildChannel(sign: number): ChannelBuild {
     const centrePoint = centreCurve.getPointAt(t);
     const normal = frames.ups[i]!;
     const side = frames.sides[i]!;
-    const point = centrePoint.clone().addScaledVector(side, sign * 1.25);
+    const point = centrePoint.clone().add(vector(sign * 1.25, 0, 0));
     samples.push(point.clone().addScaledVector(normal, 0.12 + MARBLE_RADIUS + 0.002));
     for (const [sideOffset, normalOffset] of profile) {
       const vertex = point.clone()
@@ -449,7 +449,7 @@ function buildChannel(sign: number): ChannelBuild {
     const centrePoint = centreCurve.getPointAt(t);
     const normal = frames.ups[i]!;
     const side = frames.sides[i]!;
-    const point = centrePoint.clone().addScaledVector(side, sign * 1.25);
+    const point = centrePoint.clone().add(vector(sign * 1.25, 0, 0));
     for (const [sideOffset, normalOffset] of coverProfile) {
       const vertex = point.clone()
         .addScaledVector(side, sideOffset)
@@ -503,7 +503,7 @@ function makeEdgeCurve(laneSign: number, edgeSign: number): THREE.CatmullRomCurv
   const points: THREE.Vector3[] = [];
   for (let i = 0; i <= 420; i += 1) {
     const point = centreCurve.getPointAt(i / 420)
-      .addScaledVector(frames.sides[i]!, laneSign * 1.25)
+      .add(vector(laneSign * 1.25, 0, 0))
       .addScaledVector(frames.ups[i]!, 0.45)
       .addScaledVector(frames.sides[i]!, edgeSign * 0.60);
     points.push(point);
@@ -878,49 +878,44 @@ async function createPhysics(): Promise<void> {
   // both inside edges. This preserves true Rapier contact without relying on
   // one-sided triangle edges at tight loop and helix transitions.
   const frameSamples = computeTransportedFrames(centreCurve, COLLISION_SEGMENTS * 2);
-  for (let i = 0; i < COLLISION_SEGMENTS; i += 1) {
-    const t0 = i / COLLISION_SEGMENTS;
-    const t1 = (i + 1) / COLLISION_SEGMENTS;
-    const start = centreCurve.getPointAt(t0);
-    const end = centreCurve.getPointAt(t1);
-    const centre = start.clone().add(end).multiplyScalar(0.5);
-    const segmentLength = start.distanceTo(end);
-    const halfLength = segmentLength * 0.56;
-    const frameIndex = i * 2 + 1;
-    const tangent = frameSamples.tangents[frameIndex]!;
-    const side = frameSamples.sides[frameIndex]!;
-    const up = frameSamples.ups[frameIndex]!;
+  for (const laneSign of laneSigns) {
+    for (let i = 0; i < COLLISION_SEGMENTS; i += 1) {
+      const t0 = i / COLLISION_SEGMENTS;
+      const t1 = (i + 1) / COLLISION_SEGMENTS;
+      const start = centreCurve.getPointAt(t0).add(vector(laneSign * 1.25, 0, 0));
+      const end = centreCurve.getPointAt(t1).add(vector(laneSign * 1.25, 0, 0));
+      const centre = start.clone().add(end).multiplyScalar(0.5);
+      const segmentLength = start.distanceTo(end);
+      const halfLength = segmentLength * 0.56;
+      const frameIndex = i * 2 + 1;
+      const tangent = frameSamples.tangents[frameIndex]!;
+      const side = frameSamples.sides[frameIndex]!;
+      const up = frameSamples.ups[frameIndex]!;
 
-    // One wide, continuous floor supports both parallel lanes. The inner guide
-    // rails separate the channels, while sharing this foundation removes
-    // lane-specific collider seams and keeps each marble on the same surface.
-    const floorRotation = new THREE.Quaternion().setFromRotationMatrix(
-      new THREE.Matrix4().makeBasis(side, up, tangent.clone().negate())
-    );
-    const floorCentre = centre.clone().addScaledVector(up, 0.02);
-    const floorCollider = RAPIER.ColliderDesc.cuboid(2.10, 0.10, halfLength)
-      .setFriction(0.16)
-      .setRestitution(0.012)
-      .setTranslation(floorCentre.x, floorCentre.y, floorCentre.z)
-      .setRotation({
-        x: floorRotation.x,
-        y: floorRotation.y,
-        z: floorRotation.z,
-        w: floorRotation.w
-      });
-    trackColliders.push(physicsWorld.createCollider(floorCollider, fixedTrackBody));
+      // Both tracks are translations of one centerline with a shared frame.
+      const floorRotation = new THREE.Quaternion().setFromRotationMatrix(
+        new THREE.Matrix4().makeBasis(side, up, tangent.clone().negate())
+      );
+      const floorCentre = centre.clone().addScaledVector(up, 0.02);
+      const floorCollider = RAPIER.ColliderDesc.cuboid(0.61, 0.10, halfLength)
+        .setFriction(0.12)
+        .setRestitution(0.012)
+        .setTranslation(floorCentre.x, floorCentre.y, floorCentre.z)
+        .setRotation({
+          x: floorRotation.x,
+          y: floorRotation.y,
+          z: floorRotation.z,
+          w: floorRotation.w
+        });
+      trackColliders.push(physicsWorld.createCollider(floorCollider, fixedTrackBody));
 
-    const railRotation = new THREE.Quaternion().setFromUnitVectors(
-      vector(0, 1, 0),
-      tangent
-    );
-    for (const laneSign of laneSigns) {
+      const railRotation = new THREE.Quaternion().setFromUnitVectors(vector(0, 1, 0), tangent);
       for (const edgeSign of [-1, 1]) {
         const railCentre = centre.clone()
-          .addScaledVector(side, laneSign * 1.25 + edgeSign * 0.72)
+          .addScaledVector(side, edgeSign * 0.72)
           .addScaledVector(up, 0.80);
         const railCollider = RAPIER.ColliderDesc.capsule(halfLength, 0.18)
-          .setFriction(0.12)
+          .setFriction(0.10)
           .setRestitution(0.01)
           .setTranslation(railCentre.x, railCentre.y, railCentre.z)
           .setRotation({
