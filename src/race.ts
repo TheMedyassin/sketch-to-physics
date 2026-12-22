@@ -1,925 +1,1056 @@
 import * as THREE from "three";
+import RAPIER from "@dimforge/rapier3d-compat";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import "./race.css";
 
-function getRequiredElement<T extends HTMLElement>(selector: string): T {
+function required<T extends HTMLElement>(selector: string): T {
   const element = document.querySelector<T>(selector);
-  if (!element) throw new Error(`The Marble Grand Prix element "${selector}" is missing.`);
+  if (!element) throw new Error("Missing Marble Grand Prix element: " + selector);
   return element;
 }
 
-const stage = getRequiredElement<HTMLDivElement>("#race-stage");
-const recordButton = getRequiredElement<HTMLButtonElement>("#record-race");
-const raceAgainButton = getRequiredElement<HTMLButtonElement>("#race-again");
-const recordStatus = getRequiredElement<HTMLSpanElement>("#record-status");
-const progressFill = getRequiredElement<HTMLSpanElement>("#race-progress-fill");
-const phaseLabel = getRequiredElement<HTMLDivElement>("#race-phase");
-const countdown = getRequiredElement<HTMLDivElement>("#race-countdown");
-const finishPanel = getRequiredElement<HTMLDivElement>("#race-finish");
-const winnerLabel = getRequiredElement<HTMLElement>("#race-winner");
+const stage = required<HTMLDivElement>("#race-stage");
+const recordButton = required<HTMLButtonElement>("#record-race");
+const raceAgainButton = required<HTMLButtonElement>("#race-again");
+const recordStatus = required<HTMLSpanElement>("#record-status");
+const progressFill = required<HTMLSpanElement>("#race-progress-fill");
+const phaseLabel = required<HTMLDivElement>("#race-phase");
+const countdown = required<HTMLDivElement>("#race-countdown");
+const finishPanel = required<HTMLDivElement>("#race-finish");
+const winnerLabel = required<HTMLElement>("#race-winner");
 
-const OUTPUT_WIDTH = 720;
-const OUTPUT_HEIGHT = 1280;
-const RECORD_FPS = 30;
-const RACE_SECONDS = new URLSearchParams(window.location.search).get("test") === "1" ? 3.5 : 25.5;
-const TAU = Math.PI * 2;
+const WIDTH = 720;
+const HEIGHT = 1280;
+const FPS = 30;
+const TEST_MODE = new URLSearchParams(window.location.search).get("test") === "1";
+const FIXED_STEP = 1 / 120;
+const MAX_SUBSTEPS = 12;
+const TEST_TIME_SCALE = 8;
+const MARBLE_RADIUS = 0.36;
+const TRACK_SEGMENTS = 1080;
+const SAMPLE_COUNT = 1500;
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
+const renderer = new THREE.WebGLRenderer({
+  antialias: true,
+  alpha: false,
+  powerPreference: "high-performance",
+  stencil: false
+});
 renderer.setPixelRatio(1);
-renderer.setSize(OUTPUT_WIDTH, OUTPUT_HEIGHT, false);
+renderer.setSize(WIDTH, HEIGHT, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.18;
+renderer.toneMappingExposure = 1.08;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.domElement.className = "race-canvas";
-renderer.domElement.setAttribute("aria-label", "Portrait 3D marble race camera");
+renderer.domElement.setAttribute("aria-label", "Physics-driven portrait marble race");
 stage.prepend(renderer.domElement);
 
 const recordingCanvas = document.createElement("canvas");
-recordingCanvas.width = OUTPUT_WIDTH;
-recordingCanvas.height = OUTPUT_HEIGHT;
+recordingCanvas.width = WIDTH;
+recordingCanvas.height = HEIGHT;
 const recordingContext = recordingCanvas.getContext("2d");
-if (!recordingContext) throw new Error("The Reel recording compositor could not be created.");
-
-function drawRecordingComposite(): void {
-  const ctx = recordingContext!;
-  ctx.drawImage(renderer.domElement, 0, 0, OUTPUT_WIDTH, OUTPUT_HEIGHT);
-
-  // Reproduce the viewport HUD in the recording so the exported Reel matches
-  // the complete visible race composition, not just the underlying WebGL layer.
-  ctx.save();
-  ctx.shadowColor = "rgba(0,0,0,0.75)";
-  ctx.shadowBlur = 12;
-  ctx.fillStyle = "#f4f7ff";
-  ctx.font = "800 25px Manrope, sans-serif";
-  ctx.fillText("MGP", 34, 52);
-  ctx.fillStyle = "#64e7ff";
-  ctx.font = "800 18px Manrope, sans-serif";
-  ctx.fillText("01", 91, 52);
-  ctx.fillStyle = "rgba(255,255,255,0.22)";
-  ctx.fillRect(145, 37, 385, 5);
-  const progress = Math.max(0, Math.min(1, Number.parseFloat(progressFill!.style.width) / 100 || 0));
-  const gradient = ctx.createLinearGradient(145, 0, 530, 0);
-  gradient.addColorStop(0, "#45e7ff");
-  gradient.addColorStop(1, "#ff65a4");
-  ctx.fillStyle = gradient;
-  ctx.fillRect(145, 37, 385 * progress, 5);
-  ctx.fillStyle = "#dce8ff";
-  ctx.font = "800 14px 'DM Sans', sans-serif";
-  ctx.textAlign = "right";
-  ctx.fillText(phaseLabel!.textContent ?? "", 686, 52);
-
-  if (countdown!.classList.contains("is-visible")) {
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.font = "800 170px Manrope, sans-serif";
-    ctx.shadowColor = "#55dfff";
-    ctx.shadowBlur = 45;
-    ctx.fillStyle = "rgba(255,255,255,0.96)";
-    ctx.fillText(countdown!.textContent ?? "", OUTPUT_WIDTH / 2, OUTPUT_HEIGHT / 2);
-  }
-
-  if (!finishPanel!.hidden) {
-    ctx.shadowBlur = 30;
-    ctx.fillStyle = "rgba(8,17,38,0.9)";
-    ctx.fillRect(72, 535, 576, 190);
-    ctx.strokeStyle = "rgba(255,255,255,0.55)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(72, 535, 576, 190);
-    ctx.textAlign = "center";
-    ctx.textBaseline = "alphabetic";
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = "#9fb0d1";
-    ctx.font = "800 17px 'DM Sans', sans-serif";
-    ctx.fillText("THE WINNER", 360, 582);
-    ctx.fillStyle = raceWinner === 0 ? "#53e9ff" : "#ff6ca8";
-    ctx.font = "800 58px Manrope, sans-serif";
-    ctx.fillText(raceWinner === 0 ? "CYAN" : "MAGENTA", 360, 652);
-    ctx.fillStyle = "#dce8ff";
-    ctx.font = "800 13px 'DM Sans', sans-serif";
-    ctx.fillText("UNTIL THE VERY LAST DROP.", 360, 689);
-  }
-
-  ctx.shadowBlur = 10;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "alphabetic";
-  ctx.fillStyle = "rgba(231,240,255,0.76)";
-  ctx.font = "800 13px 'DM Sans', sans-serif";
-  ctx.fillText("DRAWN TO MOTION  ·  MARBLE GRAND PRIX", OUTPUT_WIDTH / 2, 1250);
-  ctx.restore();
-}
-
-const scene = new THREE.Scene();
-scene.background = new THREE.Color("#0b1118");
-scene.fog = new THREE.FogExp2("#0b1118", 0.0062);
-scene.environmentIntensity = 0.82;
-
-const camera = new THREE.PerspectiveCamera(37, OUTPUT_WIDTH / OUTPUT_HEIGHT, 0.1, 520);
-camera.position.set(0, 13, 22);
-
-const pmremGenerator = new THREE.PMREMGenerator(renderer);
-scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-pmremGenerator.dispose();
-
-scene.add(new THREE.HemisphereLight("#dce8ee", "#202a35", 1.05));
-const keyLight = new THREE.DirectionalLight("#fff2dc", 3.25);
-keyLight.position.set(-34, 72, 42);
-keyLight.target.position.set(0, 0, -104);
-keyLight.castShadow = true;
-keyLight.shadow.mapSize.set(2048, 2048);
-keyLight.shadow.camera.near = 0.5;
-keyLight.shadow.camera.far = 430;
-keyLight.shadow.camera.left = -62;
-keyLight.shadow.camera.right = 62;
-keyLight.shadow.camera.top = 46;
-keyLight.shadow.camera.bottom = -256;
-keyLight.shadow.bias = -0.00012;
-keyLight.shadow.normalBias = 0.035;
-keyLight.shadow.radius = 4;
-scene.add(keyLight, keyLight.target);
-
-const fillLight = new THREE.DirectionalLight("#83b6d0", 1.05);
-fillLight.position.set(25, 20, -90);
-scene.add(fillLight);
-
-const cyanLight = new THREE.PointLight("#40d6e8", 24, 30, 2);
-const pinkLight = new THREE.PointLight("#ed5c91", 22, 30, 2);
-const ambientGlow = new THREE.PointLight("#d3a875", 28, 78, 2);
-scene.add(cyanLight, pinkLight, ambientGlow);
-
-const basePoints = [
-  new THREE.Vector3(0, 1.5, 2),
-  new THREE.Vector3(0, 2.1, -12),
-  new THREE.Vector3(-5.5, 3.4, -27),
-  new THREE.Vector3(-9, 7.2, -43),
-  new THREE.Vector3(-3.5, 10.5, -58),
-  new THREE.Vector3(6.5, 12.2, -73),
-  new THREE.Vector3(10, 8.8, -88),
-  new THREE.Vector3(4, 5.2, -103),
-  new THREE.Vector3(-6.5, 4.2, -119),
-  new THREE.Vector3(-9, 8.2, -135),
-  new THREE.Vector3(-1.5, 12.8, -151),
-  new THREE.Vector3(8.5, 10.8, -166),
-  new THREE.Vector3(9, 7.1, -181),
-  new THREE.Vector3(2.5, 4.4, -195),
-  new THREE.Vector3(0, 3.4, -210)
-];
-const centerCurve = new THREE.CatmullRomCurve3(basePoints, false, "centripetal", 0.45);
-const laneKeyframes: Array<[number, number]> = [
-  [0, 2.05], [0.12, 2.05], [0.22, 0.92], [0.31, 0.92],
-  [0.40, 2.2], [0.60, 2.2], [0.70, 0.88], [0.79, 0.88],
-  [0.88, 2.0], [0.94, 0.28], [0.965, 0.08], [1, 0]
-];
-
-function laneOffset(progress: number): number {
-  for (let i = 1; i < laneKeyframes.length; i += 1) {
-    const next = laneKeyframes[i]!;
-    const previous = laneKeyframes[i - 1]!;
-    if (progress <= next[0]) {
-      const t = THREE.MathUtils.smoothstep(progress, previous[0], next[0]);
-      return THREE.MathUtils.lerp(previous[1], next[1], t);
-    }
-  }
-  return 0;
-}
-
-function sideVector(tangent: THREE.Vector3): THREE.Vector3 {
-  return new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
-}
-
-function frameAt(progress: number): { point: THREE.Vector3; tangent: THREE.Vector3; side: THREE.Vector3; up: THREE.Vector3 } {
-  const t = THREE.MathUtils.clamp(progress, 0, 1);
-  const point = centerCurve.getPointAt(t);
-  const tangent = centerCurve.getTangentAt(t).normalize();
-  let side = sideVector(tangent);
-  let up = side.clone().cross(tangent).normalize();
-  const before = centerCurve.getTangentAt(Math.max(0, t - 0.006));
-  const after = centerCurve.getTangentAt(Math.min(1, t + 0.006));
-  const turn = before.x * after.z - before.z * after.x;
-  const bank = THREE.MathUtils.clamp(turn * 8.5, -0.24, 0.24);
-  const bankRotation = new THREE.Quaternion().setFromAxisAngle(tangent, bank);
-  side = side.applyQuaternion(bankRotation).normalize();
-  up = up.applyQuaternion(bankRotation).normalize();
-  return { point, tangent, side, up };
-}
-
-function createOffsetCurve(offset: number, height = 0): THREE.CatmullRomCurve3 {
-  const points: THREE.Vector3[] = [];
-  for (let i = 0; i <= 300; i += 1) {
-    const frame = frameAt(i / 300);
-    points.push(frame.point.clone().addScaledVector(frame.side, offset).addScaledVector(frame.up, height));
-  }
-  return new THREE.CatmullRomCurve3(points, false, "centripetal", 0.3);
-}
-
-function createLaneCurve(sign: number): THREE.CatmullRomCurve3 {
-  const points: THREE.Vector3[] = [];
-  for (let i = 0; i <= 320; i += 1) {
-    const t = i / 320;
-    const frame = frameAt(t);
-    points.push(frame.point.clone().addScaledVector(frame.side, laneOffset(t) * sign));
-  }
-  return new THREE.CatmullRomCurve3(points, false, "centripetal", 0.3);
-}
-
-const laneCurves = [createLaneCurve(-1), createLaneCurve(1)];
-const laneTrimCurves = [-1, 1].map((sign) => {
-  const points: THREE.Vector3[] = [];
-  for (let i = 0; i <= 320; i += 1) {
-    const t = i / 320;
-    const frame = frameAt(t);
-    points.push(
-      frame.point.clone()
-        .addScaledVector(frame.side, laneOffset(t) * sign)
-        .addScaledVector(frame.up, 0.335)
-    );
-  }
-  return new THREE.CatmullRomCurve3(points, false, "centripetal", 0.3);
-});
-
-function createBrushedMetalTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 512;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Could not create the track's brushed-metal surface texture.");
-  context.fillStyle = "#92999f";
-  context.fillRect(0, 0, 512, 512);
-  let seed = 18273;
-  const random = (): number => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-  for (let i = 0; i < 9200; i += 1) {
-    const y = random() * 512;
-    const alpha = 0.012 + random() * 0.045;
-    context.strokeStyle = random() > 0.52
-      ? "rgba(255,255,255," + alpha.toFixed(3) + ")"
-      : "rgba(12,20,27," + alpha.toFixed(3) + ")";
-    context.lineWidth = 0.35 + random() * 0.8;
-    context.beginPath();
-    context.moveTo(0, y);
-    context.lineTo(512, y + (random() - 0.5) * 1.4);
-    context.stroke();
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(2, 34);
-  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
-const brushedMetal = createBrushedMetalTexture();
-const bedMaterial = new THREE.MeshPhysicalMaterial({
-  color: "#8a969f", map: brushedMetal, metalness: 0.88, roughness: 0.29,
-  clearcoat: 0.28, clearcoatRoughness: 0.22, side: THREE.DoubleSide
-});
-const deckMaterial = new THREE.MeshPhysicalMaterial({
-  color: "#394957", metalness: 0.78, roughness: 0.34, clearcoat: 0.34,
-  clearcoatRoughness: 0.25, side: THREE.DoubleSide
-});
-const edgeMaterial = new THREE.MeshPhysicalMaterial({
-  color: "#b9c5ca", metalness: 0.96, roughness: 0.17, clearcoat: 0.65
-});
-const frameMaterial = new THREE.MeshStandardMaterial({
-  color: "#202b34", metalness: 0.84, roughness: 0.38
-});
-const gasketMaterial = new THREE.MeshStandardMaterial({
-  color: "#111a20", metalness: 0.16, roughness: 0.76
-});
-const hardwareMaterial = new THREE.MeshStandardMaterial({
-  color: "#9ca7aa", metalness: 0.94, roughness: 0.2
-});
-const cyanMaterial = new THREE.MeshStandardMaterial({
-  color: "#61e4ed", metalness: 0.68, roughness: 0.24,
-  emissive: "#167d88", emissiveIntensity: 0.55
-});
-const pinkMaterial = new THREE.MeshStandardMaterial({
-  color: "#f17c9e", metalness: 0.68, roughness: 0.24,
-  emissive: "#7b294b", emissiveIntensity: 0.5
-});
-const dividerMaterial = new THREE.MeshStandardMaterial({
-  color: "#697982", metalness: 0.9, roughness: 0.25
-});
-const goldMaterial = new THREE.MeshStandardMaterial({
-  color: "#c6a16b", metalness: 0.86, roughness: 0.2,
-  emissive: "#4a2f13", emissiveIntensity: 0.24
-});
-const guardMaterial = new THREE.MeshPhysicalMaterial({
-  color: "#c5dbe0", metalness: 0.02, roughness: 0.1,
-  transmission: 0.24, thickness: 0.12, transparent: true,
-  opacity: 0.28, side: THREE.DoubleSide, depthWrite: false
-});
-
-function makeChannelGeometry(segments = 620): THREE.BufferGeometry {
-  const section: Array<[number, number]> = [
-    [-3.72, 0.14], [-3.55, 0.09], [-3.40, 0.13],
-    [-3.26, 1.10], [-3.08, 1.23], [-2.92, 1.12], [-2.78, 0.30],
-    [2.78, 0.30], [2.92, 1.12], [3.08, 1.23],
-    [3.26, 1.10], [3.40, 0.13], [3.55, 0.09], [3.72, 0.14]
-  ];
-  const positions: number[] = [];
-  const indices: number[] = [];
-  for (let i = 0; i <= segments; i += 1) {
-    const frame = frameAt(i / segments);
-    for (const [x, y] of section) {
-      const vertex = frame.point.clone()
-        .addScaledVector(frame.side, x)
-        .addScaledVector(frame.up, y);
-      positions.push(vertex.x, vertex.y, vertex.z);
-    }
-  }
-  const count = section.length;
-  for (let i = 0; i < segments; i += 1) {
-    for (let j = 0; j < count - 1; j += 1) {
-      const a = i * count + j;
-      const b = a + count;
-      indices.push(a, b, a + 1, b, b + 1, a + 1);
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
-function makeRibbon(curve: THREE.Curve<THREE.Vector3>, width: number, height = 0.34, segments = 520): THREE.BufferGeometry {
-  const positions: number[] = [];
-  const indices: number[] = [];
-  for (let i = 0; i <= segments; i += 1) {
-    const t = i / segments;
-    const frame = frameAt(t);
-    const point = curve.getPointAt(t);
-    const left = point.clone().addScaledVector(frame.side, -width / 2).addScaledVector(frame.up, height);
-    const right = point.clone().addScaledVector(frame.side, width / 2).addScaledVector(frame.up, height);
-    positions.push(left.x, left.y, left.z, right.x, right.y, right.z);
-    if (i < segments) {
-      const a = i * 2;
-      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
-function makeGuardPanel(sign: number, segments = 460): THREE.BufferGeometry {
-  const positions: number[] = [];
-  const indices: number[] = [];
-  for (let i = 0; i <= segments; i += 1) {
-    const frame = frameAt(i / segments);
-    const rail = frame.point.clone().addScaledVector(frame.side, sign * 3.08);
-    const lower = rail.clone().addScaledVector(frame.up, 1.08);
-    const upper = rail.clone().addScaledVector(frame.up, 2.02);
-    positions.push(lower.x, lower.y, lower.z, upper.x, upper.y, upper.z);
-    if (i < segments) {
-      const a = i * 2;
-      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
-const track = new THREE.Group();
-track.name = "CNC formed stainless-steel race channel";
-scene.add(track);
-const channel = new THREE.Mesh(makeChannelGeometry(), bedMaterial);
-channel.castShadow = true;
-channel.receiveShadow = true;
-track.add(channel);
-
-const deckOverlay = new THREE.Mesh(makeRibbon(centerCurve, 5.55, 0.325), deckMaterial);
-deckOverlay.receiveShadow = true;
-track.add(deckOverlay);
-
-for (const sign of [-1, 1]) {
-  const panel = new THREE.Mesh(makeGuardPanel(sign), guardMaterial);
-  panel.receiveShadow = true;
-  track.add(panel);
-
-  const cap = new THREE.Mesh(
-    new THREE.TubeGeometry(createOffsetCurve(sign * 3.08, 2.02), 560, 0.105, 12, false),
-    edgeMaterial
-  );
-  cap.castShadow = true;
-  cap.receiveShadow = true;
-  track.add(cap);
-
-  const lowerRail = new THREE.Mesh(
-    new THREE.TubeGeometry(createOffsetCurve(sign * 3.51, 0.16), 560, 0.12, 12, false),
-    edgeMaterial
-  );
-  lowerRail.castShadow = true;
-  lowerRail.receiveShadow = true;
-  track.add(lowerRail);
-}
-
-track.add(
-  new THREE.Mesh(new THREE.TubeGeometry(laneTrimCurves[0]!, 540, 0.032, 8, false), cyanMaterial),
-  new THREE.Mesh(new THREE.TubeGeometry(laneTrimCurves[1]!, 540, 0.032, 8, false), pinkMaterial)
-);
-
-function addDividerSegment(start: number, end: number): void {
-  const points: THREE.Vector3[] = [];
-  for (let i = 0; i <= 56; i += 1) {
-    const frame = frameAt(THREE.MathUtils.lerp(start, end, i / 56));
-    points.push(frame.point.clone().addScaledVector(frame.up, 0.36));
-  }
-  const curve = new THREE.CatmullRomCurve3(points, false, "centripetal", 0.3);
-  const divider = new THREE.Mesh(new THREE.TubeGeometry(curve, 100, 0.12, 12, false), dividerMaterial);
-  divider.castShadow = true;
-  track.add(divider);
-}
-addDividerSegment(0.015, 0.17);
-addDividerSegment(0.385, 0.625);
-addDividerSegment(0.81, 0.925);
-
-const seamCount = 46;
-const seamMesh = new THREE.InstancedMesh(
-  new THREE.BoxGeometry(1, 0.025, 0.055), gasketMaterial, seamCount
-);
-const seamMatrix = new THREE.Matrix4();
-const seamQuaternion = new THREE.Quaternion();
-const seamPosition = new THREE.Vector3();
-const seamScale = new THREE.Vector3();
-const xAxis = new THREE.Vector3(1, 0, 0);
-for (let i = 0; i < seamCount; i += 1) {
-  const frame = frameAt(0.035 + i * 0.0202);
-  seamPosition.copy(frame.point).addScaledVector(frame.up, 0.345);
-  seamQuaternion.setFromUnitVectors(xAxis, frame.side);
-  seamScale.set(5.65, 1, 1);
-  seamMatrix.compose(seamPosition, seamQuaternion, seamScale);
-  seamMesh.setMatrixAt(i, seamMatrix);
-}
-seamMesh.instanceMatrix.needsUpdate = true;
-track.add(seamMesh);
-
-const supportFrames = 29;
-const verticalPosts = new THREE.InstancedMesh(
-  new THREE.CylinderGeometry(0.105, 0.17, 1, 12), frameMaterial, supportFrames * 2
-);
-const transverseBeams = new THREE.InstancedMesh(
-  new THREE.BoxGeometry(1, 0.22, 0.34), frameMaterial, supportFrames
-);
-const crossBraces = new THREE.InstancedMesh(
-  new THREE.CylinderGeometry(0.055, 0.055, 1, 8), hardwareMaterial, supportFrames * 2
-);
-const footPlates = new THREE.InstancedMesh(
-  new THREE.BoxGeometry(1, 0.18, 1.0), frameMaterial, supportFrames * 2
-);
-const supportMatrix = new THREE.Matrix4();
-const supportQuaternion = new THREE.Quaternion();
-const supportScale = new THREE.Vector3();
-const supportPosition = new THREE.Vector3();
-const worldUp = new THREE.Vector3(0, 1, 0);
-
-function setMemberBetween(mesh: THREE.InstancedMesh, index: number, start: THREE.Vector3, end: THREE.Vector3): void {
-  const direction = end.clone().sub(start);
-  const midpoint = start.clone().add(end).multiplyScalar(0.5);
-  supportQuaternion.setFromUnitVectors(worldUp, direction.clone().normalize());
-  supportScale.set(1, direction.length(), 1);
-  supportMatrix.compose(midpoint, supportQuaternion, supportScale);
-  mesh.setMatrixAt(index, supportMatrix);
-}
-
-for (let i = 0; i < supportFrames; i += 1) {
-  const frame = frameAt(0.035 + i * 0.033);
-  const leftTop = frame.point.clone().addScaledVector(frame.side, -3.22).addScaledVector(frame.up, -0.26);
-  const rightTop = frame.point.clone().addScaledVector(frame.side, 3.22).addScaledVector(frame.up, -0.26);
-  const leftFoot = leftTop.clone();
-  const rightFoot = rightTop.clone();
-  leftFoot.y = -7.35;
-  rightFoot.y = -7.35;
-  setMemberBetween(verticalPosts, i * 2, leftFoot, leftTop);
-  setMemberBetween(verticalPosts, i * 2 + 1, rightFoot, rightTop);
-
-  supportQuaternion.setFromUnitVectors(xAxis, frame.side);
-  supportScale.set(7.05, 1, 1);
-  supportPosition.copy(frame.point).addScaledVector(frame.up, -0.42);
-  supportMatrix.compose(supportPosition, supportQuaternion, supportScale);
-  transverseBeams.setMatrixAt(i, supportMatrix);
-
-  const braceLeft = leftTop.clone().addScaledVector(frame.up, -3.0);
-  const braceRight = rightTop.clone().addScaledVector(frame.up, -3.0);
-  setMemberBetween(crossBraces, i * 2, braceLeft, rightTop);
-  setMemberBetween(crossBraces, i * 2 + 1, braceRight, leftTop);
-
-  const plateQuaternion = new THREE.Quaternion().setFromUnitVectors(xAxis, frame.side);
-  for (const [sideIndex, foot] of [[0, leftFoot], [1, rightFoot]] as const) {
-    const platePosition = foot.clone().add(new THREE.Vector3(0, -0.08, 0));
-    supportMatrix.compose(platePosition, plateQuaternion, new THREE.Vector3(1, 1, 1));
-    footPlates.setMatrixAt(i * 2 + sideIndex, supportMatrix);
-  }
-}
-for (const instance of [verticalPosts, transverseBeams, crossBraces, footPlates]) {
-  instance.instanceMatrix.needsUpdate = true;
-  instance.castShadow = true;
-  instance.receiveShadow = true;
-}
-track.add(verticalPosts, transverseBeams, crossBraces, footPlates);
-
-for (const sign of [-1, 1]) {
-  const stringer = new THREE.Mesh(
-    new THREE.TubeGeometry(createOffsetCurve(sign * 3.22, -0.48), 560, 0.16, 12, false),
-    frameMaterial
-  );
-  stringer.castShadow = true;
-  track.add(stringer);
-}
-
-const clampRows = 27;
-const clampMesh = new THREE.InstancedMesh(
-  new THREE.TorusGeometry(0.145, 0.038, 8, 16), hardwareMaterial, clampRows * 2
-);
-const boltMesh = new THREE.InstancedMesh(
-  new THREE.CylinderGeometry(0.065, 0.065, 0.045, 12), goldMaterial, clampRows * 2
-);
-for (let i = 0; i < clampRows; i += 1) {
-  const frame = frameAt(0.035 + i * 0.0346);
-  for (let sideIndex = 0; sideIndex < 2; sideIndex += 1) {
-    const sign = sideIndex === 0 ? -1 : 1;
-    const index = i * 2 + sideIndex;
-    const clampPosition = frame.point.clone()
-      .addScaledVector(frame.side, sign * 3.08)
-      .addScaledVector(frame.up, 1.86);
-    const tangentQuaternion = new THREE.Quaternion().setFromUnitVectors(
-      new THREE.Vector3(0, 0, 1), frame.tangent
-    );
-    const matrix = new THREE.Matrix4().compose(
-      clampPosition, tangentQuaternion, new THREE.Vector3(1, 1, 1)
-    );
-    clampMesh.setMatrixAt(index, matrix);
-
-    const boltPosition = frame.point.clone()
-      .addScaledVector(frame.side, sign * 3.48)
-      .addScaledVector(frame.up, 0.19);
-    const boltQuaternion = new THREE.Quaternion().setFromUnitVectors(worldUp, frame.up);
-    matrix.compose(boltPosition, boltQuaternion, new THREE.Vector3(1, 1, 1));
-    boltMesh.setMatrixAt(index, matrix);
-  }
-}
-clampMesh.instanceMatrix.needsUpdate = true;
-boltMesh.instanceMatrix.needsUpdate = true;
-track.add(clampMesh, boltMesh);
-
-const floor = new THREE.Mesh(
-  new THREE.PlaneGeometry(260, 330),
-  new THREE.MeshStandardMaterial({ color: "#10171d", metalness: 0.22, roughness: 0.9 })
-);
-floor.rotation.x = -Math.PI / 2;
-floor.position.set(0, -7.68, -103);
-floor.receiveShadow = true;
-scene.add(floor);
-
-const hallColumnMaterial = new THREE.MeshStandardMaterial({
-  color: "#283640", metalness: 0.78, roughness: 0.46
-});
-const hallLightMaterial = new THREE.MeshStandardMaterial({
-  color: "#b5e2e7", emissive: "#438c9a", emissiveIntensity: 0.7,
-  metalness: 0.25, roughness: 0.35
-});
-for (let i = 0; i < 8; i += 1) {
-  const z = 8 - i * 30;
-  for (const x of [-18, 18]) {
-    const column = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.46, 0.62, 31, 16),
-      hallColumnMaterial
-    );
-    column.position.set(x, 7.2, z);
-    column.castShadow = true;
-    column.receiveShadow = true;
-    scene.add(column);
-
-    const lightStrip = new THREE.Mesh(
-      new THREE.BoxGeometry(0.055, 19, 0.07),
-      hallLightMaterial
-    );
-    lightStrip.position.set(x < 0 ? x + 0.47 : x - 0.47, 7.5, z);
-    scene.add(lightStrip);
-  }
-}
-
-function addPortal(progress: number, label: string): void {
-  const frame = frameAt(progress);
-  const portal = new THREE.Group();
-  portal.position.copy(frame.point);
-  portal.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), frame.tangent);
-  const pillarGeometry = new THREE.BoxGeometry(0.28, 3.55, 0.36);
-  const crossbarGeometry = new THREE.BoxGeometry(9.5, 0.28, 0.42);
-  const left = new THREE.Mesh(pillarGeometry, frameMaterial);
-  const right = new THREE.Mesh(pillarGeometry, frameMaterial);
-  const top = new THREE.Mesh(crossbarGeometry, frameMaterial);
-  left.position.set(-4.48, 1.45, 0);
-  right.position.set(4.48, 1.45, 0);
-  top.position.set(0, 3.2, 0);
-  for (const part of [left, right, top]) {
-    part.castShadow = true;
-    part.receiveShadow = true;
-    portal.add(part);
-  }
-  const signal = new THREE.Mesh(
-    new THREE.BoxGeometry(1.05, 0.1, 0.12),
-    label === "START" ? goldMaterial : hardwareMaterial
-  );
-  signal.position.set(0, 3.43, 0.25);
-  portal.add(signal);
-  const leftBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), cyanMaterial);
-  const rightBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), pinkMaterial);
-  leftBeacon.position.set(-4.48, 2.7, 0.23);
-  rightBeacon.position.set(4.48, 2.7, 0.23);
-  portal.add(leftBeacon, rightBeacon);
-  track.add(portal);
-}
-addPortal(0.035, "START");
-addPortal(0.44, "SPLIT");
-addPortal(0.73, "MERGE");
-addPortal(0.955, "FINAL");
-
-const finishPoint = centerCurve.getPointAt(1);
-const funnelMaterial = new THREE.MeshPhysicalMaterial({
-  color: "#35424b", metalness: 0.82, roughness: 0.28, clearcoat: 0.45,
-  side: THREE.DoubleSide
-});
-const finishFunnel = new THREE.Mesh(
-  new THREE.CylinderGeometry(1.62, 0.46, 1.42, 72, 1, true),
-  funnelMaterial
-);
-finishFunnel.position.set(finishPoint.x, finishPoint.y - 0.55, finishPoint.z);
-finishFunnel.castShadow = true;
-track.add(finishFunnel);
-
-const holeBase = new THREE.Mesh(
-  new THREE.CircleGeometry(0.48, 64),
-  new THREE.MeshStandardMaterial({ color: "#020508", metalness: 0.05, roughness: 1, side: THREE.DoubleSide })
-);
-holeBase.rotation.x = -Math.PI / 2;
-holeBase.position.set(finishPoint.x, finishPoint.y - 1.24, finishPoint.z);
-track.add(holeBase);
-
-const holeRim = new THREE.Mesh(new THREE.TorusGeometry(1.62, 0.16, 18, 96), goldMaterial);
-holeRim.rotation.x = Math.PI / 2;
-holeRim.position.set(finishPoint.x, finishPoint.y + 0.17, finishPoint.z);
-holeRim.castShadow = true;
-track.add(holeRim);
-
-const innerRim = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.045, 10, 80), edgeMaterial);
-innerRim.rotation.x = Math.PI / 2;
-innerRim.position.set(finishPoint.x, finishPoint.y + 0.16, finishPoint.z);
-track.add(innerRim);
-
-const holeGlow = new THREE.PointLight("#d6a66e", 16, 10, 2);
-holeGlow.position.set(finishPoint.x, finishPoint.y + 1.4, finishPoint.z);
-scene.add(holeGlow);
-
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
-renderer.toneMappingExposure = 1.02;
-stage.dataset.trackQuality = "cinematic-industrial-v2";
-
-type Marble = { group: THREE.Group; sphere: THREE.Mesh; curve: THREE.CatmullRomCurve3; previousProgress: number; color: "CYAN" | "MAGENTA"; };
-function createMarble(color: "CYAN" | "MAGENTA"): Marble {
-  const group = new THREE.Group();
-  const primary = color === "CYAN" ? "#45cbdc" : "#e85b83";
-  const material = new THREE.MeshPhysicalMaterial({
-    color: primary, metalness: 0.28, roughness: 0.075,
-    clearcoat: 1, clearcoatRoughness: 0.025,
-    iridescence: 0.16, iridescenceIOR: 1.32,
-    envMapIntensity: 1.45,
-    emissive: color === "CYAN" ? "#031b20" : "#250711",
-    emissiveIntensity: 0.18
-  });
-  const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.72, 72, 56), material);
-  sphere.castShadow = true;
-  sphere.receiveShadow = true;
-  group.add(sphere);
-
-  const identificationBand = new THREE.Mesh(
-    new THREE.TorusGeometry(0.724, 0.026, 10, 96),
-    color === "CYAN" ? cyanMaterial : pinkMaterial
-  );
-  identificationBand.rotation.x = Math.PI / 2.4;
-  group.add(identificationBand);
-
-  const secondaryBand = new THREE.Mesh(
-    new THREE.TorusGeometry(0.724, 0.012, 8, 96),
-    hardwareMaterial
-  );
-  secondaryBand.rotation.x = -Math.PI / 2.4;
-  group.add(secondaryBand);
-
-  const highlight = new THREE.Mesh(
-    new THREE.SphereGeometry(0.11, 20, 16),
-    new THREE.MeshBasicMaterial({ color: "#ffffff" })
-  );
-  highlight.position.set(-0.26, 0.33, 0.47);
-  group.add(highlight);
-  scene.add(group);
-  return { group, sphere, curve: color === "CYAN" ? laneCurves[0] : laneCurves[1], previousProgress: 0, color };
-}
-const marbles = [createMarble("CYAN"), createMarble("MAGENTA")];
-const marbleLights = [cyanLight, pinkLight];
-
-let raceStart = performance.now();
-let raceElapsed = 0;
-let raceFinished = false;
-let raceWinner = Math.random() < 0.5 ? 0 : 1;
-let nextWinner = 1 - raceWinner;
-let raceNumber = 0;
-let winnerDropStart: number | null = null;
-let loserDropStart: number | null = null;
-let countdownTimeout: number | null = null;
-let previousFrame = performance.now();
-
-function startRace(): void {
-  stage.dataset.raceState = "racing";
-  raceNumber += 1;
-  raceWinner = nextWinner;
-  nextWinner = 1 - nextWinner;
-  raceStart = performance.now();
-  raceElapsed = 0;
-  raceFinished = false;
-  winnerDropStart = null;
-  loserDropStart = null;
-  finishPanel.hidden = true;
-  countdown.classList.remove("is-visible");
-  countdown.textContent = "3";
-  if (countdownTimeout !== null) window.clearTimeout(countdownTimeout);
-  countdown.classList.add("is-visible");
-  countdownTimeout = window.setTimeout(() => {
-    countdown.textContent = "2";
-    countdown.classList.remove("is-visible");
-    void countdown.offsetWidth;
-    countdown.classList.add("is-visible");
-    countdownTimeout = window.setTimeout(() => {
-      countdown.textContent = "1";
-      countdown.classList.remove("is-visible");
-      void countdown.offsetWidth;
-      countdown.classList.add("is-visible");
-      countdownTimeout = window.setTimeout(() => countdown.classList.remove("is-visible"), 700);
-    }, 700);
-  }, 700);
-  for (const marble of marbles) {
-    marble.group.visible = true;
-    marble.group.scale.setScalar(1);
-    marble.previousProgress = 0;
-  }
-  phaseLabel.textContent = "GRID · SET";
-  progressFill.style.width = "0%";
-  recordStatus.textContent = "Race restarted · record the canvas whenever you're ready";
-}
-
-function marbleProgress(index: number, elapsed: number): number {
-  const base = THREE.MathUtils.clamp(elapsed / RACE_SECONDS, 0, 1);
-  const wobble = Math.sin(elapsed * 1.05 + index * 1.8) * 0.0017
-    + Math.sin(elapsed * 0.43 + index * 2.2) * 0.0011;
-  const closeRace = Math.min(base, 0.94) + wobble;
-  if (base < 0.94) return THREE.MathUtils.clamp(closeRace, 0, 0.94);
-  const finishBlend = THREE.MathUtils.smoothstep(base, 0.94, 0.995);
-  const signedAdvantage = index === raceWinner ? 0.014 : -0.014;
-  return THREE.MathUtils.clamp(base + wobble * (1 - finishBlend) + signedAdvantage * finishBlend, 0, 1);
-}
-
-function updateMarble(marble: Marble, index: number, progress: number, delta: number, elapsed: number): void {
-  const isWinner = index === raceWinner;
-  let actualProgress = progress;
-  let dropping = false;
-  if (winnerDropStart !== null) {
-    if (!isWinner) {
-      if (loserDropStart === null && elapsed - winnerDropStart >= 0.72) loserDropStart = elapsed;
-      if (loserDropStart === null) actualProgress = Math.min(progress, 0.987);
-      else {
-        const follow = THREE.MathUtils.smoothstep(elapsed - loserDropStart, 0, 0.62);
-        actualProgress = THREE.MathUtils.lerp(0.987, 1, follow);
-        dropping = follow >= 0.98;
-      }
-    } else {
-      const fall = THREE.MathUtils.clamp((elapsed - winnerDropStart) / 0.7, 0, 1);
-      dropping = true;
-      marble.group.position.copy(finishPoint).add(new THREE.Vector3(0, -fall * 4.5, 0));
-      marble.group.scale.setScalar(Math.max(0.02, 1 - fall * 0.98));
-      if (fall >= 1) marble.group.visible = false;
-      return;
-    }
-  }
-  const position = marble.curve.getPointAt(THREE.MathUtils.clamp(actualProgress, 0, 1));
-  if (dropping) {
-    const fall = THREE.MathUtils.clamp((elapsed - (loserDropStart ?? elapsed)) / 0.7, 0, 1);
-    marble.group.position.copy(finishPoint).add(new THREE.Vector3(0, -fall * 4.5, 0));
-    marble.group.scale.setScalar(Math.max(0.02, 1 - fall * 0.98));
-    if (fall >= 1) marble.group.visible = false;
-  } else {
-    marble.group.position.copy(position);
-    marble.group.position.y += 0.77;
-    const travelled = (actualProgress - marble.previousProgress) * centerCurve.getLength();
-    marble.group.rotateOnWorldAxis(new THREE.Vector3(1, 0, 0), travelled / 0.72);
-    marble.group.rotateOnWorldAxis(new THREE.Vector3(0, 0, 1), delta * 0.7);
-    marble.group.scale.setScalar(1);
-  }
-  marble.previousProgress = actualProgress;
-  const light = marbleLights[index]!;
-  light.position.copy(marble.group.position).add(new THREE.Vector3(0, 1.2, 0));
-}
-
-function updateRace(now: number, delta: number): void {
-  raceElapsed = Math.max(0, (now - raceStart) / 1000 - 2.1);
-  const activeElapsed = Math.min(raceElapsed, RACE_SECONDS + 3.0);
-  const base = THREE.MathUtils.clamp(activeElapsed / RACE_SECONDS, 0, 1);
-
-  // Run the final shared-hole sequence as an explicit timeline. This keeps the
-  // winner's lead visible, then releases the trailing marble into the same hole
-  // without relying on accumulated per-frame thresholds.
-  if (winnerDropStart !== null && loserDropStart === null
-    && activeElapsed - winnerDropStart >= 0.72) {
-    loserDropStart = winnerDropStart + 0.72;
-  }
-
-  const p0 = marbleProgress(0, activeElapsed);
-  const p1 = marbleProgress(1, activeElapsed);
-  updateMarble(marbles[0]!, 0, p0, delta, activeElapsed);
-  updateMarble(marbles[1]!, 1, p1, delta, activeElapsed);
-
-  if (winnerDropStart === null && Math.max(p0, p1) >= 0.996) winnerDropStart = activeElapsed;
-  if (winnerDropStart !== null && loserDropStart !== null && activeElapsed - loserDropStart >= 0.82) {
-    raceFinished = true;
-    stage.dataset.raceState = "finished";
-    marbles[0]!.group.visible = false;
-    marbles[1]!.group.visible = false;
-    finishPanel.hidden = false;
-    winnerLabel.textContent = raceWinner === 0 ? "CYAN" : "MAGENTA";
-    winnerLabel.style.color = raceWinner === 0 ? "#53e9ff" : "#ff6ca8";
-    phaseLabel.textContent = "FINISH · PHOTO";
-  } else if (winnerDropStart !== null) {
-    phaseLabel.textContent = "FINAL DROP";
-  } else if (base > 0.78) {
-    phaseLabel.textContent = "THE LAST RUN";
-  } else if (base > 0.46) {
-    phaseLabel.textContent = "SPLIT SECTION";
-  } else if (base > 0.22) {
-    phaseLabel.textContent = "SHARED SECTION";
-  } else if (base > 0.06) {
-    phaseLabel.textContent = "THE DESCENT";
-  } else {
-    phaseLabel.textContent = "GRID · SET";
-  }
-  progressFill.style.width = Math.min(100, base * 100).toFixed(1) + "%";
-
-  const a = marbles[0]!.group.position;
-  const b = marbles[1]!.group.position;
-  const midpoint = a.clone().add(b).multiplyScalar(0.5);
-  if (!marbles[0]!.group.visible && marbles[1]!.group.visible) midpoint.copy(b);
-  if (!marbles[1]!.group.visible && marbles[0]!.group.visible) midpoint.copy(a);
-  const tangent = centerCurve.getTangentAt(Math.min(0.995, Math.max(0.02, (p0 + p1) * 0.5)));
-  const desiredCamera = midpoint.clone().addScaledVector(tangent, -15.8).add(new THREE.Vector3(0, 9.2, 0));
-  const lookTarget = midpoint.clone().addScaledVector(tangent, 6.2).add(new THREE.Vector3(0, 0.7, 0));
-  camera.position.lerp(desiredCamera, 1 - Math.pow(0.001, delta));
-  camera.lookAt(lookTarget);
-  ambientGlow.position.copy(midpoint).add(new THREE.Vector3(0, 9, -5));
-  cyanLight.intensity = 19 + Math.sin(now * 0.003) * 3;
-  pinkLight.intensity = 17 + Math.cos(now * 0.0032) * 3;
-}
-
-let animationFrame = 0;
-function animate(now: number): void {
-  animationFrame = window.requestAnimationFrame(animate);
-  const delta = Math.min(0.05, (now - previousFrame) / 1000);
-  previousFrame = now;
-  if (!raceFinished) updateRace(now, delta);
-  else {
-    camera.position.lerp(new THREE.Vector3(finishPoint.x, finishPoint.y + 9, finishPoint.z + 15), 0.025);
-    camera.lookAt(finishPoint);
-  }
-  renderer.render(scene, camera);
-  drawRecordingComposite();
-}
-startRace();
-animationFrame = window.requestAnimationFrame(animate);
+if (!recordingContext) throw new Error("Could not create the Reel recording compositor.");
 
 let recorder: MediaRecorder | null = null;
 let recordingStream: MediaStream | null = null;
 let recordedChunks: BlobPart[] = [];
+let raceWinner = -1;
+let winnerName = "";
+let raceElapsed = 0;
+let raceRunning = false;
+let raceFinished = false;
+let finishTimes: Array<number | null> = [null, null];
+let firstFinishAt: number | null = null;
+let countdownTimers: number[] = [];
+let physicsWorld: any = null;
+let marbleBodies: any[] = [];
+let marbleColliders: any[] = [];
+let marbleMeshes: THREE.Group[] = [];
+let laneCurves: THREE.CatmullRomCurve3[] = [];
+let laneSamples: THREE.Vector3[][] = [];
+let lastSampleIndices = [0, 0];
+let physicsAccumulator = 0;
+let physicsStepMs = 0;
+let physicsStepCount = 0;
+let fpsElapsed = 0;
+let fpsFrames = 0;
+let previousFrame = performance.now();
+let animationDisposed = false;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color("#080e14");
+scene.fog = new THREE.FogExp2("#080e14", 0.0028);
+scene.environmentIntensity = 0.8;
+
+const camera = new THREE.PerspectiveCamera(43, WIDTH / HEIGHT, 0.1, 360);
+camera.position.set(40, 35, 62);
+camera.lookAt(0, 20, -48);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+pmrem.dispose();
+
+scene.add(new THREE.HemisphereLight("#e3edf2", "#26313a", 1.25));
+const keyLight = new THREE.DirectionalLight("#fff2d9", 3.4);
+keyLight.position.set(-28, 66, 34);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(1024, 1024);
+keyLight.shadow.camera.near = 0.5;
+keyLight.shadow.camera.far = 150;
+keyLight.shadow.camera.left = -34;
+keyLight.shadow.camera.right = 34;
+keyLight.shadow.camera.top = 58;
+keyLight.shadow.camera.bottom = -62;
+keyLight.shadow.bias = -0.00015;
+keyLight.shadow.normalBias = 0.035;
+scene.add(keyLight);
+const coolFill = new THREE.DirectionalLight("#8ab8d2", 1.35);
+coolFill.position.set(28, 26, -92);
+scene.add(coolFill);
+const rimLight = new THREE.DirectionalLight("#d5e8f0", 1.2);
+rimLight.position.set(0, 38, -126);
+scene.add(rimLight);
+
+const cyanGlow = new THREE.PointLight("#42dff0", 14, 24, 2);
+const magentaGlow = new THREE.PointLight("#fa669c", 14, 24, 2);
+const warmGlow = new THREE.PointLight("#d6a86e", 32, 34, 2);
+scene.add(cyanGlow, magentaGlow, warmGlow);
+
+const metal = new THREE.MeshPhysicalMaterial({
+  color: "#a8b4ba",
+  metalness: 0.82,
+  roughness: 0.24,
+  clearcoat: 0.55,
+  clearcoatRoughness: 0.22,
+  side: THREE.DoubleSide
+});
+const darkSteel = new THREE.MeshStandardMaterial({
+  color: "#202c34",
+  metalness: 0.86,
+  roughness: 0.34
+});
+const darkRubber = new THREE.MeshStandardMaterial({
+  color: "#111a20",
+  metalness: 0.16,
+  roughness: 0.76
+});
+const edgeSteel = new THREE.MeshPhysicalMaterial({
+  color: "#d1dadd",
+  metalness: 0.96,
+  roughness: 0.16,
+  clearcoat: 0.8
+});
+const cyanAccent = new THREE.MeshStandardMaterial({
+  color: "#7be8ef",
+  metalness: 0.62,
+  roughness: 0.2,
+  emissive: "#146b73",
+  emissiveIntensity: 0.34
+});
+const magentaAccent = new THREE.MeshStandardMaterial({
+  color: "#f08aaa",
+  metalness: 0.58,
+  roughness: 0.22,
+  emissive: "#70253e",
+  emissiveIntensity: 0.32
+});
+const glass = new THREE.MeshPhysicalMaterial({
+  color: "#d5e9ed",
+  metalness: 0.02,
+  roughness: 0.09,
+  transmission: 0.48,
+  thickness: 0.18,
+  transparent: true,
+  opacity: 0.2,
+  depthWrite: false,
+  side: THREE.DoubleSide
+});
+const floorMaterial = new THREE.MeshStandardMaterial({
+  color: "#111a20",
+  metalness: 0.22,
+  roughness: 0.88
+});
+
+function vector(x: number, y: number, z: number): THREE.Vector3 {
+  return new THREE.Vector3(x, y, z);
+}
+
+function appendSpline(target: THREE.Vector3[], coordinates: number[][], steps: number): void {
+  const controls = coordinates.map(([x, y, z]) => vector(x!, y!, z!));
+  const curve = new THREE.CatmullRomCurve3(controls, false, "centripetal", 0.48);
+  const points = curve.getSpacedPoints(steps);
+  for (let i = target.length === 0 ? 0 : 1; i < points.length; i += 1) {
+    const point = points[i]!;
+    if (target.length === 0 || point.distanceToSquared(target[target.length - 1]!) > 0.0004) {
+      target.push(point.clone());
+    }
+  }
+}
+
+function appendParametric(
+  target: THREE.Vector3[],
+  steps: number,
+  pointAt: (t: number) => THREE.Vector3
+): void {
+  for (let i = target.length === 0 ? 0 : 1; i <= steps; i += 1) {
+    const point = pointAt(i / steps);
+    if (target.length === 0 || point.distanceToSquared(target[target.length - 1]!) > 0.0004) {
+      target.push(point);
+    }
+  }
+}
+
+/**
+ * One deliberately authored course: banked launch, vertical loop, triple helix,
+ * stacked switchbacks, a guarded vertical helix and a real concave finish bowl.
+ * The points are joined into one arc-length-parameterised 3D path.
+ */
+function buildCentreCurve(): THREE.CatmullRomCurve3 {
+  const points: THREE.Vector3[] = [];
+  appendSpline(points, [
+    [0, 46, 10], [0, 45, 5], [-4, 42, 0], [4, 38, -7],
+    [0, 35, -14], [0, 32, -20], [0, 30, -25]
+  ], 84);
+
+  const loopRadius = 4;
+  const loopCentreY = 34;
+  const loopCentreZ = -29;
+  appendParametric(points, 180, (t) => {
+    const angle = Math.PI * 2 * t;
+    return vector(0, loopCentreY - loopRadius * Math.cos(angle), loopCentreZ - loopRadius * Math.sin(angle));
+  });
+
+  appendSpline(points, [
+    [0, 30, -32], [-4, 28, -39], [-8, 26, -47],
+    [-8, 25.5, -54], [-8, 25, -58]
+  ], 90);
+
+  const helixRadius = 5;
+  const helixCentreX = -3;
+  const helixCentreZ = -58;
+  appendParametric(points, 300, (t) => {
+    const angle = Math.PI + Math.PI * 6 * t;
+    return vector(
+      helixCentreX + helixRadius * Math.cos(angle),
+      25 - 10 * t,
+      helixCentreZ + helixRadius * Math.sin(angle)
+    );
+  });
+
+  appendSpline(points, [
+    [-8, 15, -60], [-9, 14.2, -67], [-7, 13.4, -73],
+    [0, 12.6, -75], [7, 11.8, -73], [9, 11, -67],
+    [9, 10.4, -61], [5, 9.9, -57], [0, 9.4, -56],
+    [-5, 8.9, -58], [-9, 8.4, -63], [-9, 7.9, -70],
+    [-5, 7.4, -77], [0, 7, -80]
+  ], 230);
+
+  appendSpline(points, [
+    [0, 7, -82], [-1.2, 6.8, -85], [-2.1, 7, -88], [-2.1, 7, -90]
+  ], 54);
+
+  appendParametric(points, 160, (t) => {
+    const angle = Math.PI + Math.PI * 2 * t;
+    return vector(
+      2.1 * Math.cos(angle),
+      7 - 3.3 * t,
+      -90 + 2.1 * Math.sin(angle)
+    );
+  });
+
+  appendSpline(points, [
+    [-2.1, 3.7, -90], [-1.7, 3.55, -94],
+    [-0.8, 3.35, -98], [0, 3.25, -102]
+  ], 75);
+
+  return new THREE.CatmullRomCurve3(points, false, "centripetal", 0.36);
+}
+
+const centreCurve = buildCentreCurve();
+const centreLength = centreCurve.getLength();
+const centreFrames = centreCurve.computeFrenetFrames(SAMPLE_COUNT, false);
+
+function buildLaneCurve(sign: number): THREE.CatmullRomCurve3 {
+  const points: THREE.Vector3[] = [];
+  for (let i = 0; i <= SAMPLE_COUNT; i += 1) {
+    const t = i / SAMPLE_COUNT;
+    const point = centreCurve.getPointAt(t);
+    const offset = sign * 0.94;
+    point.addScaledVector(centreFrames.binormals[i]!, offset);
+    points.push(point);
+  }
+  return new THREE.CatmullRomCurve3(points, false, "centripetal", 0.34);
+}
+
+laneCurves = [buildLaneCurve(-1), buildLaneCurve(1)];
+
+type ChannelBuild = { geometry: THREE.BufferGeometry; samples: THREE.Vector3[] };
+
+function buildChannel(curve: THREE.CatmullRomCurve3): ChannelBuild {
+  const segments = TRACK_SEGMENTS;
+  const frames = curve.computeFrenetFrames(segments, false);
+  const profile: Array<[number, number]> = [
+    [-0.82, -0.22], [-0.88, 0.18], [-0.74, 0.56], [-0.56, 0.58],
+    [-0.50, 0.12], [0.50, 0.12], [0.56, 0.58], [0.74, 0.56],
+    [0.88, 0.18], [0.82, -0.22], [0.60, -0.30], [0.46, -0.08],
+    [-0.46, -0.08], [-0.60, -0.30]
+  ];
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const samples: THREE.Vector3[] = [];
+  const count = profile.length;
+
+  for (let i = 0; i <= segments; i += 1) {
+    const t = i / segments;
+    const point = curve.getPointAt(t);
+    const normal = frames.normals[i]!;
+    const side = frames.binormals[i]!;
+    samples.push(point.clone().addScaledVector(normal, 0.12 + MARBLE_RADIUS + 0.045));
+    for (const [sideOffset, normalOffset] of profile) {
+      const vertex = point.clone()
+        .addScaledVector(side, sideOffset)
+        .addScaledVector(normal, normalOffset);
+      positions.push(vertex.x, vertex.y, vertex.z);
+    }
+  }
+
+  for (let i = 0; i < segments; i += 1) {
+    for (let j = 0; j < count; j += 1) {
+      const next = (j + 1) % count;
+      const a = i * count + j;
+      const b = (i + 1) * count + j;
+      const c = i * count + next;
+      const d = (i + 1) * count + next;
+      indices.push(a, b, c, c, b, d);
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return { geometry, samples };
+}
+
+const trackGroup = new THREE.Group();
+trackGroup.name = "Marble Grand Prix · engineered multi-stage course";
+scene.add(trackGroup);
+
+const channelBuilds = laneCurves.map((curve) => buildChannel(curve));
+laneSamples = channelBuilds.map((build) => build.samples);
+
+const laneMaterials = [cyanAccent, magentaAccent];
+channelBuilds.forEach((build, index) => {
+  const surface = new THREE.Mesh(build.geometry, metal);
+  surface.castShadow = true;
+  surface.receiveShadow = true;
+  surface.name = index === 0 ? "Cyan machined race channel" : "Magenta machined race channel";
+  trackGroup.add(surface);
+});
+
+function makeEdgeCurve(curve: THREE.CatmullRomCurve3, sign: number): THREE.CatmullRomCurve3 {
+  const frames = curve.computeFrenetFrames(420, false);
+  const points: THREE.Vector3[] = [];
+  for (let i = 0; i <= 420; i += 1) {
+    const point = curve.getPointAt(i / 420);
+    point.addScaledVector(frames.normals[i]!, 0.53);
+    point.addScaledVector(frames.binormals[i]!, sign * 0.73);
+    points.push(point);
+  }
+  return new THREE.CatmullRomCurve3(points, false, "centripetal", 0.35);
+}
+
+laneCurves.forEach((curve, laneIndex) => {
+  for (const side of [-1, 1]) {
+    const accent = new THREE.Mesh(
+      new THREE.TubeGeometry(makeEdgeCurve(curve, side), 840, 0.045, 8, false),
+      laneMaterials[laneIndex]!
+    );
+    accent.castShadow = true;
+    trackGroup.add(accent);
+  }
+  const centreRail = new THREE.Mesh(
+    new THREE.TubeGeometry(makeEdgeCurve(curve, 0), 840, 0.026, 8, false),
+    edgeSteel
+  );
+  trackGroup.add(centreRail);
+});
+
+function makeFunnelGeometry(): THREE.BufferGeometry {
+  const radialSegments = 96;
+  const rings = 36;
+  const outerRadius = 4.2;
+  const innerRadius = 0.72;
+  const vertices: number[] = [];
+  const indices: number[] = [];
+  const centre = vector(0, 0.5, -106);
+  for (let ring = 0; ring <= rings; ring += 1) {
+    const radius = THREE.MathUtils.lerp(innerRadius, outerRadius, ring / rings);
+    const y = centre.y + Math.pow(radius / outerRadius, 2) * 2.9;
+    for (let i = 0; i <= radialSegments; i += 1) {
+      const angle = (i / radialSegments) * Math.PI * 2;
+      vertices.push(
+        centre.x + radius * Math.cos(angle),
+        y,
+        centre.z + radius * Math.sin(angle)
+      );
+    }
+  }
+  for (let ring = 0; ring < rings; ring += 1) {
+    for (let i = 0; i < radialSegments; i += 1) {
+      const a = ring * (radialSegments + 1) + i;
+      const b = a + radialSegments + 1;
+      indices.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+const funnelGeometry = makeFunnelGeometry();
+const funnelMaterial = new THREE.MeshPhysicalMaterial({
+  color: "#5b6871",
+  metalness: 0.86,
+  roughness: 0.2,
+  clearcoat: 0.7,
+  side: THREE.DoubleSide
+});
+const funnel = new THREE.Mesh(funnelGeometry, funnelMaterial);
+funnel.receiveShadow = true;
+funnel.castShadow = true;
+funnel.name = "Concave metal winner funnel";
+scene.add(funnel);
+
+const funnelOuterRim = new THREE.Mesh(
+  new THREE.TorusGeometry(4.2, 0.14, 16, 128),
+  edgeSteel
+);
+funnelOuterRim.rotation.x = Math.PI / 2;
+funnelOuterRim.position.set(0, 3.4, -106);
+funnelOuterRim.castShadow = true;
+scene.add(funnelOuterRim);
+const funnelInnerRim = new THREE.Mesh(
+  new THREE.TorusGeometry(0.72, 0.09, 14, 96),
+  cyanAccent
+);
+funnelInnerRim.rotation.x = Math.PI / 2;
+funnelInnerRim.position.set(0, 0.5, -106);
+scene.add(funnelInnerRim);
+const funnelHalo = new THREE.Mesh(
+  new THREE.TorusGeometry(2.55, 0.035, 8, 128),
+  edgeSteel
+);
+funnelHalo.rotation.x = Math.PI / 2;
+funnelHalo.position.set(0, 2.0, -106);
+scene.add(funnelHalo);
+
+/* The vertical spiral has a real protective transparent tube around it. */
+const dropAxis = new THREE.LineCurve3(vector(0, 7.2, -90), vector(0, 3.55, -90));
+const dropGlass = new THREE.Mesh(
+  new THREE.TubeGeometry(dropAxis, 72, 3.05, 32, false),
+  glass
+);
+dropGlass.castShadow = true;
+dropGlass.receiveShadow = true;
+scene.add(dropGlass);
+
+const loopBrace = new THREE.Mesh(
+  new THREE.TorusGeometry(4.25, 0.085, 12, 144),
+  darkSteel
+);
+loopBrace.rotation.y = Math.PI / 2;
+loopBrace.position.set(0, 34, -29);
+loopBrace.castShadow = true;
+scene.add(loopBrace);
+
+const helixCore = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.52, 0.64, 31, 32),
+  darkSteel
+);
+helixCore.position.set(-3, 19.5, -58);
+helixCore.castShadow = true;
+helixCore.receiveShadow = true;
+scene.add(helixCore);
+for (let i = 0; i < 8; i += 1) {
+  const collar = new THREE.Mesh(
+    new THREE.TorusGeometry(0.72, 0.055, 10, 48),
+    edgeSteel
+  );
+  collar.rotation.x = Math.PI / 2;
+  collar.position.set(-3, 5 + i * 4, -58);
+  scene.add(collar);
+}
+
+/* Large structural frames establish a coherent machine rather than floating track. */
+const structure = new THREE.Group();
+scene.add(structure);
+const supportPositions = [-14, -43, -72, -99];
+for (const z of supportPositions) {
+  for (const x of [-13, 13]) {
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.3, 47, 16),
+      darkSteel
+    );
+    post.position.set(x, 19.25, z);
+    post.castShadow = true;
+    post.receiveShadow = true;
+    structure.add(post);
+
+    const foot = new THREE.Mesh(
+      new THREE.BoxGeometry(1.4, 0.26, 1.4),
+      darkSteel
+    );
+    foot.position.set(x, -4.25, z);
+    structure.add(foot);
+
+    const anchor = new THREE.Mesh(
+      new THREE.BoxGeometry(0.72, 0.12, 0.72),
+      edgeSteel
+    );
+    anchor.position.set(x, -4.08, z);
+    structure.add(anchor);
+  }
+  const beam = new THREE.Mesh(
+    new THREE.BoxGeometry(26.4, 0.34, 0.44),
+    darkSteel
+  );
+  beam.position.set(0, 42.5, z);
+  beam.castShadow = true;
+  structure.add(beam);
+
+  for (const side of [-1, 1]) {
+    const brace = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.075, 0.075, 1, 10),
+      edgeSteel
+    );
+    const from = vector(side * 13, 8, z);
+    const to = vector(side * 4, 42.4, z);
+    brace.position.copy(from).add(to).multiplyScalar(0.5);
+    brace.scale.y = from.distanceTo(to);
+    brace.quaternion.setFromUnitVectors(vector(0, 1, 0), to.sub(from).normalize());
+    brace.castShadow = true;
+    structure.add(brace);
+  }
+}
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 165), floorMaterial);
+ground.rotation.x = -Math.PI / 2;
+ground.position.set(0, -4.55, -48);
+ground.receiveShadow = true;
+scene.add(ground);
+const grid = new THREE.GridHelper(160, 64, "#35434c", "#202b32");
+grid.position.set(0, -4.5, -48);
+if (Array.isArray(grid.material)) {
+  grid.material.forEach((material) => {
+    material.transparent = true;
+    material.opacity = 0.18;
+  });
+} else {
+  grid.material.transparent = true;
+  grid.material.opacity = 0.18;
+}
+scene.add(grid);
+
+for (let i = 0; i < 7; i += 1) {
+  const z = -i * 19 - 8;
+  for (const x of [-18, 18]) {
+    const column = new THREE.Mesh(
+      new THREE.BoxGeometry(0.52, 52, 0.52),
+      darkSteel
+    );
+    column.position.set(x, 21, z);
+    column.castShadow = true;
+    structure.add(column);
+    const lightBar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.075, 23, 0.08),
+      i % 2 === 0 ? cyanAccent : magentaAccent
+    );
+    lightBar.position.set(x < 0 ? x + 0.31 : x - 0.31, 23, z);
+    structure.add(lightBar);
+  }
+}
+
+function addGantry(progress: number, label: string): void {
+  const frame = centreCurve.getPointAt(progress);
+  const tangent = centreCurve.getTangentAt(progress).normalize();
+  const portal = new THREE.Group();
+  portal.position.copy(frame);
+  portal.quaternion.setFromUnitVectors(vector(0, 0, 1), tangent);
+  const legGeometry = new THREE.BoxGeometry(0.24, 3.3, 0.28);
+  const beamGeometry = new THREE.BoxGeometry(6.7, 0.24, 0.3);
+  const left = new THREE.Mesh(legGeometry, darkSteel);
+  const right = new THREE.Mesh(legGeometry, darkSteel);
+  const top = new THREE.Mesh(beamGeometry, darkSteel);
+  left.position.set(-3.2, 1.25, 0);
+  right.position.set(3.2, 1.25, 0);
+  top.position.set(0, 2.8, 0);
+  portal.add(left, right, top);
+  const marker = new THREE.Mesh(
+    new THREE.BoxGeometry(1.4, 0.08, 0.12),
+    label === "START" ? edgeSteel : cyanAccent
+  );
+  marker.position.set(0, 3.02, 0.2);
+  portal.add(marker);
+  trackGroup.add(portal);
+}
+addGantry(0.018, "START");
+addGantry(0.18, "LOOP");
+addGantry(0.53, "HELIX");
+addGantry(0.78, "DROP");
+
+const finishLight = new THREE.PointLight("#e8b66f", 36, 16, 2);
+finishLight.position.set(0, 3.6, -106);
+scene.add(finishLight);
+
+const floorCatch = new THREE.Mesh(
+  new THREE.CircleGeometry(0.48, 48),
+  new THREE.MeshStandardMaterial({ color: "#05080b", roughness: 1 })
+);
+floorCatch.rotation.x = -Math.PI / 2;
+floorCatch.position.set(0, -4.5, -106);
+scene.add(floorCatch);
+
+function createMarble(color: "CYAN" | "MAGENTA"): THREE.Group {
+  const group = new THREE.Group();
+  const baseColor = color === "CYAN" ? "#42cddd" : "#e96791";
+  const bodyMaterial = new THREE.MeshPhysicalMaterial({
+    color: baseColor,
+    metalness: 0.12,
+    roughness: 0.045,
+    clearcoat: 1,
+    clearcoatRoughness: 0.018,
+    iridescence: 0.24,
+    iridescenceIOR: 1.34,
+    envMapIntensity: 1.5
+  });
+  const sphere = new THREE.Mesh(
+    new THREE.SphereGeometry(MARBLE_RADIUS, 56, 44),
+    bodyMaterial
+  );
+  sphere.castShadow = true;
+  sphere.receiveShadow = true;
+  group.add(sphere);
+
+  const band = new THREE.Mesh(
+    new THREE.TorusGeometry(MARBLE_RADIUS * 1.005, 0.018, 10, 80),
+    color === "CYAN" ? cyanAccent : magentaAccent
+  );
+  band.rotation.x = Math.PI / 2.3;
+  group.add(band);
+
+  const fineBand = new THREE.Mesh(
+    new THREE.TorusGeometry(MARBLE_RADIUS * 1.008, 0.008, 8, 80),
+    edgeSteel
+  );
+  fineBand.rotation.x = -Math.PI / 2.7;
+  group.add(fineBand);
+
+  const highlight = new THREE.Mesh(
+    new THREE.SphereGeometry(0.055, 16, 12),
+    new THREE.MeshBasicMaterial({ color: "#ffffff" })
+  );
+  highlight.position.set(-0.13, 0.18, 0.25);
+  group.add(highlight);
+  scene.add(group);
+  return group;
+}
+
+marbleMeshes = [createMarble("CYAN"), createMarble("MAGENTA")];
+
+async function createPhysics(): Promise<void> {
+  await RAPIER.init();
+  physicsWorld = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  physicsWorld.timestep = FIXED_STEP;
+  physicsWorld.integrationParameters.numSolverIterations = 8;
+  physicsWorld.integrationParameters.numAdditionalFrictionIterations = 4;
+
+  const fixedTrackBody = physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  channelBuilds.forEach((build) => {
+    const positionArray = build.geometry.getAttribute("position").array as Float32Array;
+    const indexArray = build.geometry.index?.array;
+    if (!indexArray) throw new Error("The race channel collision mesh has no triangle indices.");
+    const vertices = new Float32Array(positionArray);
+    const indices = new Uint32Array(Array.from(indexArray));
+    const colliderDesc = RAPIER.ColliderDesc.trimesh(vertices, indices)
+      .setFriction(0.72)
+      .setRestitution(0.018);
+    physicsWorld.createCollider(colliderDesc, fixedTrackBody);
+  });
+
+  const bowlPositions = funnelGeometry.getAttribute("position").array as Float32Array;
+  const bowlIndices = funnelGeometry.index?.array;
+  if (!bowlIndices) throw new Error("The finish bowl collision mesh has no triangle indices.");
+  const bowlCollider = RAPIER.ColliderDesc.trimesh(
+    new Float32Array(bowlPositions),
+    new Uint32Array(Array.from(bowlIndices))
+  ).setFriction(0.64).setRestitution(0.025);
+  physicsWorld.createCollider(bowlCollider, fixedTrackBody);
+
+  marbleBodies = [];
+  marbleColliders = [];
+  laneCurves.forEach((curve, index) => {
+    const startPoint = curve.getPointAt(0.012);
+    const frame = curve.computeFrenetFrames(1, false);
+    const startNormal = frame.normals[0]!;
+    startPoint.addScaledVector(startNormal, 0.12 + MARBLE_RADIUS + 0.045);
+
+    const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(startPoint.x, startPoint.y, startPoint.z)
+      .setCanSleep(false)
+      .setCcdEnabled(true)
+      .setLinearDamping(0.012)
+      .setAngularDamping(0.02);
+    const body = physicsWorld.createRigidBody(bodyDesc);
+    const collider = physicsWorld.createCollider(
+      RAPIER.ColliderDesc.ball(MARBLE_RADIUS)
+        .setFriction(0.52)
+        .setRestitution(0.035),
+      body
+    );
+    marbleBodies.push(body);
+    marbleColliders.push(collider);
+    marbleMeshes[index]!.position.copy(startPoint);
+    marbleMeshes[index]!.visible = true;
+  });
+}
+
+function resetRace(): void {
+  if (physicsWorld === null || marbleBodies.length !== 2) return;
+  raceRunning = false;
+  raceFinished = false;
+  raceWinner = -1;
+  winnerName = "";
+  raceElapsed = 0;
+  finishTimes = [null, null];
+  firstFinishAt = null;
+  physicsAccumulator = 0;
+  lastSampleIndices = [0, 0];
+  finishPanel.hidden = true;
+  countdown.classList.remove("is-visible");
+  countdown.textContent = TEST_MODE ? "GO" : "3";
+  if (countdownTimers.length) {
+    countdownTimers.forEach((timer) => window.clearTimeout(timer));
+    countdownTimers = [];
+  }
+
+  laneCurves.forEach((curve, index) => {
+    const body = marbleBodies[index]!;
+    const point = curve.getPointAt(0.012);
+    const frames = curve.computeFrenetFrames(1, false);
+    point.addScaledVector(frames.normals[0]!, 0.12 + MARBLE_RADIUS + 0.055);
+    body.setTranslation({ x: point.x, y: point.y, z: point.z }, true);
+    body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+    body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    marbleMeshes[index]!.position.copy(point);
+    marbleMeshes[index]!.quaternion.identity();
+    marbleMeshes[index]!.visible = true;
+    marbleMeshes[index]!.scale.setScalar(1);
+  });
+
+  stage.dataset.raceState = "countdown";
+  progressFill.style.width = "0%";
+  phaseLabel.textContent = "GRID · READY";
+  recordStatus.textContent = "Ready to capture · 9:16 physics race";
+
+  const releaseDelay = TEST_MODE ? 260 : 2300;
+  if (TEST_MODE) {
+    countdown.classList.add("is-visible");
+    countdownTimers.push(window.setTimeout(() => countdown.classList.remove("is-visible"), 230));
+  } else {
+    countdown.classList.add("is-visible");
+    countdownTimers.push(window.setTimeout(() => {
+      countdown.textContent = "2";
+      countdown.classList.remove("is-visible");
+      void countdown.offsetWidth;
+      countdown.classList.add("is-visible");
+    }, 760));
+    countdownTimers.push(window.setTimeout(() => {
+      countdown.textContent = "1";
+      countdown.classList.remove("is-visible");
+      void countdown.offsetWidth;
+      countdown.classList.add("is-visible");
+    }, 1520));
+    countdownTimers.push(window.setTimeout(() => countdown.classList.remove("is-visible"), 2220));
+  }
+
+  countdownTimers.push(window.setTimeout(() => {
+    raceRunning = true;
+    raceElapsed = 0;
+    physicsAccumulator = 0;
+    stage.dataset.raceState = "racing";
+    phaseLabel.textContent = "THE DESCENT";
+    recordStatus.textContent = "Physical race running · record the 9:16 canvas";
+    laneCurves.forEach((curve, index) => {
+      const tangent = curve.getTangentAt(0.015);
+      marbleBodies[index]!.setLinvel({
+        x: tangent.x * 0.35,
+        y: tangent.y * 0.35,
+        z: tangent.z * 0.35
+      }, true);
+    });
+  }, releaseDelay));
+}
+
+function closestSample(position: THREE.Vector3, samples: THREE.Vector3[], previousIndex: number): number {
+  let bestIndex = previousIndex;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  const start = Math.max(0, previousIndex - 90);
+  const end = Math.min(samples.length - 1, previousIndex + 150);
+  for (let i = start; i <= end; i += 1) {
+    const distance = position.distanceToSquared(samples[i]!);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      bestIndex = i;
+    }
+  }
+  return bestIndex;
+}
+
+function updateProgress(): number[] {
+  const progress: number[] = [];
+  for (let i = 0; i < marbleBodies.length; i += 1) {
+    const translation = marbleBodies[i]!.translation();
+    const position = vector(translation.x, translation.y, translation.z);
+    const index = closestSample(position, laneSamples[i]!, lastSampleIndices[i]!);
+    lastSampleIndices[i] = Math.max(lastSampleIndices[i]!, index);
+    progress.push(index / (laneSamples[i]!.length - 1));
+    marbleMeshes[i]!.position.copy(position);
+    const rotation = marbleBodies[i]!.rotation();
+    marbleMeshes[i]!.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
+
+    const horizontalDistance = Math.hypot(position.x, position.z + 106);
+    if (finishTimes[i] === null && horizontalDistance < 0.88 && position.y < 1.25) {
+      finishTimes[i] = raceElapsed;
+      if (firstFinishAt === null) {
+        firstFinishAt = raceElapsed;
+        raceWinner = i;
+        winnerName = i === 0 ? "CYAN" : "MAGENTA";
+        stage.dataset.winner = winnerName;
+      }
+    }
+  }
+  return progress;
+}
+
+function updateRace(now: number, delta: number): void {
+  if (raceRunning && !raceFinished && physicsWorld) {
+    const scaledDelta = Math.min(0.12, delta * (TEST_MODE ? TEST_TIME_SCALE : 1));
+    physicsAccumulator += scaledDelta;
+    let substeps = 0;
+    while (physicsAccumulator >= FIXED_STEP && substeps < MAX_SUBSTEPS) {
+      const started = performance.now();
+      physicsWorld.step();
+      physicsStepMs += performance.now() - started;
+      physicsStepCount += 1;
+      raceElapsed += FIXED_STEP;
+      physicsAccumulator -= FIXED_STEP;
+      substeps += 1;
+    }
+  }
+
+  const progress = updateProgress();
+  const averageProgress = (progress[0]! + progress[1]!) * 0.5;
+  progressFill.style.width = (averageProgress * 100).toFixed(1) + "%";
+
+  if (averageProgress < 0.19) phaseLabel.textContent = "THE DESCENT";
+  else if (averageProgress < 0.36) phaseLabel.textContent = "VERTICAL LOOP";
+  else if (averageProgress < 0.67) phaseLabel.textContent = "TRIPLE HELIX";
+  else if (averageProgress < 0.85) phaseLabel.textContent = "SWITCHBACK ARENA";
+  else if (averageProgress < 0.96) phaseLabel.textContent = "GLASS DROP";
+  else phaseLabel.textContent = "FINAL FUNNEL";
+
+  if (firstFinishAt !== null && !raceFinished
+    && ((finishTimes[0] !== null && finishTimes[1] !== null) || raceElapsed - firstFinishAt > 4.5)) {
+    raceFinished = true;
+    raceRunning = false;
+    stage.dataset.raceState = "finished";
+    finishPanel.hidden = false;
+    winnerLabel.textContent = winnerName || "FINISH";
+    winnerLabel.style.color = raceWinner === 0 ? "#53e9ff" : "#ff6ca8";
+    phaseLabel.textContent = "FINISH · PHOTO";
+    recordStatus.textContent = winnerName + " reached the finish first · race complete";
+  }
+
+  const a = marbleMeshes[0]!.position;
+  const b = marbleMeshes[1]!.position;
+  const midpoint = a.clone().add(b).multiplyScalar(0.5);
+  const tangent = centreCurve.getTangentAt(THREE.MathUtils.clamp(averageProgress, 0.015, 0.985));
+  const desiredCamera = midpoint.clone()
+    .addScaledVector(tangent, -10.5)
+    .add(vector(0, 5.2, 0));
+  const lookTarget = midpoint.clone().addScaledVector(tangent, 4.2).add(vector(0, 0.45, 0));
+  camera.position.lerp(desiredCamera, 1 - Math.pow(0.0007, Math.max(delta, 0.001)));
+  camera.lookAt(lookTarget);
+
+  cyanGlow.position.copy(a).add(vector(0, 0.8, 0));
+  magentaGlow.position.copy(b).add(vector(0, 0.8, 0));
+  warmGlow.position.copy(midpoint).add(vector(0, 5, -3));
+
+  if (raceFinished) {
+    const finishTarget = vector(0, 5.8, -112);
+    camera.position.lerp(vector(7, 7.2, -119), 0.018);
+    camera.lookAt(finishTarget);
+  }
+
+  if (TEST_MODE) {
+    stage.dataset.marble0Y = marbleMeshes[0]!.position.y.toFixed(3);
+    stage.dataset.marble1Y = marbleMeshes[1]!.position.y.toFixed(3);
+    stage.dataset.physicsSteps = String(physicsStepCount);
+  }
+
+  void now;
+}
+
+function drawRecordingComposite(): void {
+  const context = recordingContext!;
+  context.drawImage(renderer.domElement, 0, 0, WIDTH, HEIGHT);
+  context.save();
+  context.shadowColor = "rgba(0,0,0,0.78)";
+  context.shadowBlur = 12;
+  context.fillStyle = "#f1f6fa";
+  context.font = "800 25px Manrope, sans-serif";
+  context.fillText("MGP", 34, 52);
+  context.fillStyle = "#72e9f2";
+  context.font = "800 18px Manrope, sans-serif";
+  context.fillText("01", 91, 52);
+  context.fillStyle = "rgba(255,255,255,0.2)";
+  context.fillRect(145, 37, 385, 5);
+  const progress = Math.max(0, Math.min(1, Number.parseFloat(progressFill.style.width) / 100 || 0));
+  const gradient = context.createLinearGradient(145, 0, 530, 0);
+  gradient.addColorStop(0, "#49e8ef");
+  gradient.addColorStop(1, "#ed6d9b");
+  context.fillStyle = gradient;
+  context.fillRect(145, 37, 385 * progress, 5);
+  context.fillStyle = "#e3edf2";
+  context.font = "800 14px 'DM Sans', sans-serif";
+  context.textAlign = "right";
+  context.fillText(phaseLabel.textContent ?? "", 686, 52);
+
+  if (countdown.classList.contains("is-visible")) {
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.font = "800 170px Manrope, sans-serif";
+    context.shadowColor = "#55dfff";
+    context.shadowBlur = 42;
+    context.fillStyle = "rgba(255,255,255,0.96)";
+    context.fillText(countdown.textContent ?? "", WIDTH / 2, HEIGHT / 2);
+  }
+
+  if (!finishPanel.hidden) {
+    context.shadowBlur = 28;
+    context.fillStyle = "rgba(8,17,25,0.91)";
+    context.fillRect(72, 535, 576, 190);
+    context.strokeStyle = "rgba(255,255,255,0.56)";
+    context.lineWidth = 2;
+    context.strokeRect(72, 535, 576, 190);
+    context.textAlign = "center";
+    context.textBaseline = "alphabetic";
+    context.shadowBlur = 0;
+    context.fillStyle = "#adbdc5";
+    context.font = "800 17px 'DM Sans', sans-serif";
+    context.fillText("THE WINNER", 360, 582);
+    context.fillStyle = raceWinner === 0 ? "#53e9ff" : "#ff6ca8";
+    context.font = "800 58px Manrope, sans-serif";
+    context.fillText(winnerName, 360, 652);
+    context.fillStyle = "#dce8ef";
+    context.font = "800 13px 'DM Sans', sans-serif";
+    context.fillText("FIRST TO THE FINAL DROP", 360, 689);
+  }
+
+  context.shadowBlur = 10;
+  context.textAlign = "center";
+  context.textBaseline = "alphabetic";
+  context.fillStyle = "rgba(231,240,245,0.78)";
+  context.font = "800 13px 'DM Sans', sans-serif";
+  context.fillText("DRAWN TO MOTION  ·  MARBLE GRAND PRIX", WIDTH / 2, 1250);
+  context.restore();
+}
+
+function updatePerformance(now: number, delta: number): void {
+  fpsElapsed += delta;
+  fpsFrames += 1;
+  if (fpsElapsed >= 1) {
+    stage.dataset.avgFps = (fpsFrames / fpsElapsed).toFixed(1);
+    stage.dataset.drawCalls = String(renderer.info.render.calls);
+    stage.dataset.triangles = String(renderer.info.render.triangles);
+    stage.dataset.avgPhysicsMs = physicsStepCount > 0
+      ? (physicsStepMs / physicsStepCount).toFixed(3)
+      : "0";
+    fpsElapsed = 0;
+    fpsFrames = 0;
+    physicsStepMs = 0;
+    physicsStepCount = 0;
+  }
+  void now;
+}
+
+async function boot(): Promise<void> {
+  stage.dataset.trackQuality = "full-physics-v3";
+  stage.dataset.physicsEngine = "rapier3d";
+  stage.dataset.raceMode = "rigid-body";
+  stage.dataset.courseLength = centreLength.toFixed(1);
+  stage.dataset.raceState = "loading";
+  await createPhysics();
+
+  // A test-only readout keeps browser validation tied to the actual rigid bodies.
+  if (TEST_MODE) {
+    const testWindow = window as Window & { __MARBLE_RACE_TEST__?: unknown };
+    testWindow.__MARBLE_RACE_TEST__ = {
+      getStats: () => ({
+        engine: "rapier3d",
+        mode: "rigid-body",
+        courseLength: centreLength,
+        steps: physicsStepCount,
+        fps: Number(stage.dataset.avgFps ?? 0),
+        drawCalls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+        state: stage.dataset.raceState,
+        winner: winnerName || null
+      }),
+      getMarbles: () => marbleBodies.map((body) => {
+        const position = body.translation();
+        return { x: position.x, y: position.y, z: position.z, radius: MARBLE_RADIUS };
+      })
+    };
+  }
+
+  resetRace();
+  renderer.setAnimationLoop(animate);
+}
+
+function animate(now: number): void {
+  if (animationDisposed) return;
+  const delta = Math.min(0.08, Math.max(0, (now - previousFrame) / 1000));
+  previousFrame = now;
+  updateRace(now, delta);
+  renderer.render(scene, camera);
+  updatePerformance(now, delta);
+  // The extra full-resolution canvas is only composited while an export is active.
+  if (recorder?.state === "recording") drawRecordingComposite();
+}
 
 function stopRecording(): void {
   if (recorder && recorder.state !== "inactive") recorder.stop();
 }
+
 recordButton.addEventListener("click", () => {
   if (recorder && recorder.state === "recording") {
     stopRecording();
     return;
   }
-  if (!("MediaRecorder" in window) || typeof renderer.domElement.captureStream !== "function") {
+  if (!("MediaRecorder" in window) || typeof recordingCanvas.captureStream !== "function") {
     recordStatus.textContent = "This browser does not support canvas recording.";
     return;
   }
   try {
-    recordingStream = recordingCanvas.captureStream(RECORD_FPS);
+    recordingStream = recordingCanvas.captureStream(FPS);
     const mimeType = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]
       .find((type) => MediaRecorder.isTypeSupported(type));
     if (!mimeType) {
@@ -929,7 +1060,10 @@ recordButton.addEventListener("click", () => {
       return;
     }
     recordedChunks = [];
-    recorder = new MediaRecorder(recordingStream, { mimeType, videoBitsPerSecond: 8_000_000 });
+    recorder = new MediaRecorder(recordingStream, {
+      mimeType,
+      videoBitsPerSecond: 8_000_000
+    });
     recorder.addEventListener("dataavailable", (event: BlobEvent) => {
       if (event.data.size > 0) recordedChunks.push(event.data);
     });
@@ -938,12 +1072,13 @@ recordButton.addEventListener("click", () => {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "drawn-to-motion-marble-grand-prix-" + new Date().toISOString().replace(/[:.]/g, "-") + ".webm";
+      link.download = "drawn-to-motion-marble-grand-prix-" +
+        new Date().toISOString().replace(/[:.]/g, "-") + ".webm";
       document.body.append(link);
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      if (recordingStream) recordingStream.getTracks().forEach((track) => track.stop());
+      recordingStream?.getTracks().forEach((track) => track.stop());
       recordingStream = null;
       recordButton.classList.remove("is-recording");
       recordButton.querySelector("span")!.textContent = "Record Reel";
@@ -952,20 +1087,28 @@ recordButton.addEventListener("click", () => {
     recorder.start(1000);
     recordButton.classList.add("is-recording");
     recordButton.querySelector("span")!.textContent = "Stop & Save";
-    recordStatus.textContent = "Recording the exact 720 × 1280 camera view · 30 FPS";
+    recordStatus.textContent = "Recording the 720 × 1280 physics race · 30 FPS";
   } catch (error) {
-    console.error("Unable to start the canvas recorder:", error);
+    console.error("Unable to start canvas recording:", error);
     recordStatus.textContent = "Recording could not start. Try a current desktop browser.";
-    if (recordingStream) recordingStream.getTracks().forEach((track) => track.stop());
+    recordingStream?.getTracks().forEach((track) => track.stop());
     recordingStream = null;
   }
 });
 
-raceAgainButton.addEventListener("click", () => {
-  startRace();
-});
+raceAgainButton.addEventListener("click", () => resetRace());
+
 window.addEventListener("beforeunload", () => {
   stopRecording();
-  window.cancelAnimationFrame(animationFrame);
+  animationDisposed = true;
+  renderer.setAnimationLoop(null);
+  physicsWorld?.free();
   renderer.dispose();
+  pmrem.dispose();
+});
+
+boot().catch((error: unknown) => {
+  console.error("Marble Grand Prix failed to initialise:", error);
+  stage.dataset.raceState = "error";
+  recordStatus.textContent = "The physics race could not initialise. Reload the page to retry.";
 });
