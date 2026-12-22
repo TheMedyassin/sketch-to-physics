@@ -240,7 +240,7 @@ function buildParallelTransportFrames(curve: THREE.Curve<THREE.Vector3>, count: 
     const horizontalTurn = before.x * after.z - before.z * after.x;
     const curvatureWindow = Math.max(0.001, curve.getLength() * 0.008);
     const horizontalCurvature = horizontalTurn / curvatureWindow;
-    const bankAngle = THREE.MathUtils.clamp(-Math.atan((7.5 * 7.5 * horizontalCurvature) / 9.81), -0.55, 0.55);
+    const bankAngle = THREE.MathUtils.clamp(Math.atan((6.0 * 6.0 * horizontalCurvature) / 9.81), -0.45, 0.45);
     const bankedUp = transportedUp.clone().applyAxisAngle(tangent, bankAngle).normalize();
     const side = new THREE.Vector3().crossVectors(tangent, bankedUp).normalize();
     const up = new THREE.Vector3().crossVectors(side, tangent).normalize();
@@ -751,7 +751,7 @@ let renderFpsWindowStart = performance.now();
 let lastRenderFps = 0;
 let lastTelemetryAt = performance.now();
 
-const COLLISION_SEGMENTS = 560;
+const COLLISION_SEGMENTS = 320;
 
 function addSegmentedPhysicalChannel(world: RAPIER.World, fixedTrack: RAPIER.RigidBody): number {
   const orientationMatrix = new THREE.Matrix4();
@@ -765,7 +765,7 @@ function addSegmentedPhysicalChannel(world: RAPIER.World, fixedTrack: RAPIER.Rig
     const segmentLength = startFrame.point.distanceTo(endFrame.point);
     // Adjacent boxes overlap by approximately 24% to avoid hairline gaps
     // while keeping collision edges short enough to follow the vertical loops.
-    const halfLength = segmentLength * 0.62 + 0.02;
+    const halfLength = segmentLength * 0.70 + 0.04;
 
     // Three.js course frames use side/up/tangent with a left-handed basis.
     // Rapier's cuboid rotation must be a proper rotation, so local +Z follows
@@ -863,7 +863,7 @@ async function initialisePhysics(): Promise<void> {
   stage.dataset.physicsReady = "true";
   stage.dataset.physicsBodies = "2 dynamic marbles + 1 static track";
   stage.dataset.physicsColliderCount = String(physicalColliderCount);
-  stage.dataset.physicsTrackShape = "banked-wide-overlapping-channel-segments";
+  stage.dataset.physicsTrackShape = "inward-banked-wide-overlapping-channel-segments";
   stage.dataset.trackQuality = "vertical-engineering-v3";
   stage.dataset.trackLength = courseLength.toFixed(1);
   stage.dataset.trackSamples = String(COURSE_SAMPLES);
