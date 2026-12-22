@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { mkdir } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 
@@ -933,12 +934,15 @@ try {
   }
   console.log("[smoke] Main workspace passed: editor history, local saving, object placement, transforms, deletion, clear, simulation, static platforms and ramps.");
 
-  // Exercise the Reel Race route, its fixed portrait capture canvas, finish reveal and recorder.
-  stage = "testing the portrait Marble Grand Prix and Reel recorder";
+  // Exercise the rebuilt physically simulated race, its course geometry,
+  // telemetry, portrait capture, finish reveal and downloadable WebM.
+  stage = "testing the rebuilt physical Marble Grand Prix";
   await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/race.html?test=1`, { waitUntil: "domcontentloaded" });
+  const raceStage = page.locator("#race-stage");
   try {
     await page.waitForFunction(
       () => document.querySelector("#race-stage canvas") !== null
+        && document.querySelector("#race-stage")?.dataset.physicsReady === "true"
         && ["racing", "finished"].includes(document.querySelector("#race-stage")?.dataset.raceState ?? ""),
       null,
       { timeout: 30000, polling: 100 }
@@ -947,38 +951,138 @@ try {
     const diagnostics = await page.evaluate(() => ({
       canvasPresent: document.querySelector("#race-stage canvas") !== null,
       raceState: document.querySelector("#race-stage")?.dataset.raceState ?? null,
-      trackQuality: document.querySelector("#race-stage")?.dataset.trackQuality ?? null,
+      physicsEngine: document.querySelector("#race-stage")?.dataset.physicsEngine ?? null,
+      physicsReady: document.querySelector("#race-stage")?.dataset.physicsReady ?? null,
+      trackLength: document.querySelector("#race-stage")?.dataset.trackLength ?? null,
       bodyText: document.body.innerText.slice(0, 500)
     })).catch(() => null);
     throw new Error(`Marble Grand Prix did not initialise. Browser errors: ${pageErrors.join("\\n")}\\nDOM: ${JSON.stringify(diagnostics)}\\nOriginal error: ${String(error)}`);
   }
-  const raceCanvas = page.locator("#race-stage canvas");
-  const raceDimensions = await raceCanvas.evaluate((canvas) => ({ width: canvas.width, height: canvas.height }));
-  if (raceDimensions.width !== 720 || raceDimensions.height !== 1280) {
-    throw new Error(`Reel canvas must be 720×1280. Received: ${JSON.stringify(raceDimensions)}`);
+
+  const raceDimensions = await raceStage.locator("canvas").evaluate((canvas) => ({
+    width: canvas.width,
+    height: canvas.height
+  }));
+  if (raceDimensions.width !== 280 || raceDimensions.height !== 498) {
+    throw new Error(`Test-mode live preview must be 280×498 while preserving the 9:16 composition. Received: ${JSON.stringify(raceDimensions)}`);
   }
+
+  const courseDiagnostics = await raceStage.evaluate((element) => ({
+    quality: element.dataset.trackQuality,
+    physicsEngine: element.dataset.physicsEngine,
+    physicsBodies: element.dataset.physicsBodies,
+    trackLength: Number(element.dataset.trackLength),
+    trackSamples: Number(element.dataset.trackSamples),
+    surfaceClearance: Number(element.dataset.surfaceClearance)
+  }));
+  if (courseDiagnostics.quality !== "vertical-engineering-v4-u-channel"
+    || courseDiagnostics.physicsEngine !== "Rapier"
+    || !courseDiagnostics.physicsBodies?.includes("2 dynamic marbles")
+    || courseDiagnostics.trackLength < 400
+    || courseDiagnostics.trackSamples < 1000
+    || Math.abs(courseDiagnostics.surfaceClearance - 0.12) > 0.001) {
+    throw new Error(`The rebuild did not expose its required course and physics profile: ${JSON.stringify(courseDiagnostics)}`);
+  }
+
+  try {
+    await page.waitForFunction(
+      () => Number(document.querySelector("#race-stage")?.dataset.renderFps ?? 0) > 0
+        && (
+          Math.max(
+            Number(document.querySelector("#race-stage")?.dataset.cyanProgress ?? 0),
+            Number(document.querySelector("#race-stage")?.dataset.magentaProgress ?? 0)
+          ) >= 0.11
+          || ["failed", "finished"].includes(document.querySelector("#race-stage")?.dataset.raceState ?? "")
+        ),
+      null,
+      { timeout: 45000, polling: 100 }
+    );
+  } catch (error) {
+    const diagnostics = await raceStage.evaluate((element) => ({
+      state: element.dataset.raceState,
+      fps: element.dataset.renderFps,
+      physicsTime: element.dataset.physicsTime,
+      marbles: ["cyan", "magenta"].map((color) => ({
+        progress: element.dataset[color + "Progress"],
+        speed: element.dataset[color + "Speed"],
+        position: element.dataset[color + "Position"],
+        trackDistance: element.dataset[color + "TrackDistance"]
+      }))
+    })).catch(() => null);
+    throw new Error(`The physical marbles never entered the first 11% of the course. Diagnostics: ${JSON.stringify(diagnostics)}. Original error: ${String(error)}`);
+  }
+  await mkdir("artifacts", { recursive: true });
+  await raceStage.screenshot({ path: "artifacts/marble-grand-prix-rebuild.png" });
+  const raceMotion = await raceStage.evaluate((element) => ({
+    fps: Number(element.dataset.renderFps),
+    physicsTime: Number(element.dataset.physicsTime),
+    cyanProgress: Number(element.dataset.cyanProgress),
+    magentaProgress: Number(element.dataset.magentaProgress),
+    cyanTrackDistance: Number(element.dataset.cyanTrackDistance),
+    magentaTrackDistance: Number(element.dataset.magentaTrackDistance),
+    cyanSpeed: Number(element.dataset.cyanSpeed),
+    magentaSpeed: Number(element.dataset.magentaSpeed),
+    cyanPosition: JSON.parse(element.dataset.cyanPosition ?? "null"),
+    magentaPosition: JSON.parse(element.dataset.magentaPosition ?? "null")
+  }));
+  if (raceMotion.physicsTime <= 0
+    || raceMotion.cyanProgress <= 0
+    || raceMotion.magentaProgress <= 0
+    || raceMotion.cyanTrackDistance > 5
+    || raceMotion.magentaTrackDistance > 5) {
+    throw new Error(`The physical marbles did not advance while remaining on the course: ${JSON.stringify(raceMotion)}`);
+  }
+  if (raceMotion.fps < 10) {
+    throw new Error(`The race renderer fell below the 10 FPS minimum QA floor: ${JSON.stringify(raceMotion)}`);
+  }
+
   await page.locator("#record-race").click();
   if (!(await page.locator("#record-race").getAttribute("class"))?.includes("is-recording")) {
     throw new Error("The Reel recorder did not enter its recording state.");
   }
-  await page.waitForFunction(
-    () => document.querySelector("#race-stage")?.dataset.raceState === "finished"
-      && document.querySelector("#race-finish")?.hidden === false,
-    null,
-    { timeout: 15000 }
-  );
+  try {
+    await page.waitForFunction(
+      () => document.querySelector("#race-stage")?.dataset.raceState === "finished"
+        && document.querySelector("#race-finish")?.hidden === false,
+      null,
+      { timeout: 45000, polling: 100 }
+    );
+  } catch (error) {
+    const diagnostics = await raceStage.evaluate((element) => ({
+      state: element.dataset.raceState,
+      physicsTime: element.dataset.physicsTime,
+      fps: element.dataset.renderFps,
+      marbles: ["cyan", "magenta"].map((color) => ({
+        progress: element.dataset[color + "Progress"],
+        speed: element.dataset[color + "Speed"],
+        position: element.dataset[color + "Position"],
+        trackDistance: element.dataset[color + "TrackDistance"]
+      }))
+    }));
+    throw new Error(`The physical marble race did not reach its finish. Diagnostics: ${JSON.stringify(diagnostics)}. Original error: ${String(error)}`);
+  }
   const raceWinner = await page.locator("#race-winner").textContent();
   if (raceWinner !== "CYAN" && raceWinner !== "MAGENTA") {
-    throw new Error(`The race did not reveal a valid winner after the finish: ${raceWinner}`);
+    throw new Error(`The physics-driven race did not reveal a valid winner: ${raceWinner}`);
+  }
+  const finishDiagnostics = await raceStage.evaluate((element) => ({
+    finishProgress: Number(element.dataset.finishProgress),
+    winnerFinishDistance: Number(element.dataset.winnerFinishDistance)
+  }));
+  if (finishDiagnostics.finishProgress < 0.994 || finishDiagnostics.winnerFinishDistance > 3.2) {
+    throw new Error(`The declared winner did not physically reach the final funnel: ${JSON.stringify(finishDiagnostics)}`);
   }
   const [raceDownload] = await Promise.all([
-    page.waitForEvent("download", { timeout: 10000 }),
+    page.waitForEvent("download", { timeout: 15000 }),
     page.locator("#record-race").click()
   ]);
   if (!raceDownload.suggestedFilename().endsWith(".webm")) {
     throw new Error(`The Reel recording did not produce a WebM file: ${raceDownload.suggestedFilename()}`);
   }
-  console.log(`[smoke] Marble Grand Prix passed: 9:16 capture canvas, finish reveal (${raceWinner}), and downloadable WebM recording.`);
+  if (pageErrors.length > 0) {
+    throw new Error(`Browser reported errors during the rebuilt race:\\n${pageErrors.join("\\n")}`);
+  }
+  console.log(`[smoke] Marble Grand Prix rebuild passed: ${JSON.stringify({ courseDiagnostics, raceMotion, finishDiagnostics, winner: raceWinner, recording: raceDownload.suggestedFilename() })}`);
 
 
 } finally {
