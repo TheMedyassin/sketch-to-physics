@@ -74,6 +74,7 @@ let lastSampleIndices = [0, 0];
 let physicsAccumulator = 0;
 let physicsStepMs = 0;
 let physicsStepCount = 0;
+let totalPhysicsSteps = 0;
 let fpsElapsed = 0;
 let fpsFrames = 0;
 let previousFrame = performance.now();
@@ -667,8 +668,8 @@ async function createPhysics(): Promise<void> {
   await RAPIER.init();
   physicsWorld = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   physicsWorld.timestep = FIXED_STEP;
-  physicsWorld.integrationParameters.numSolverIterations = 8;
-  physicsWorld.integrationParameters.numAdditionalFrictionIterations = 4;
+  physicsWorld.numSolverIterations = 8;
+  physicsWorld.numInternalPgsIterations = 2;
 
   const fixedTrackBody = physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed());
   channelBuilds.forEach((build) => {
@@ -849,6 +850,7 @@ function updateRace(now: number, delta: number): void {
       physicsWorld.step();
       physicsStepMs += performance.now() - started;
       physicsStepCount += 1;
+      totalPhysicsSteps += 1;
       raceElapsed += FIXED_STEP;
       physicsAccumulator -= FIXED_STEP;
       substeps += 1;
@@ -902,7 +904,7 @@ function updateRace(now: number, delta: number): void {
   if (TEST_MODE) {
     stage.dataset.marble0Y = marbleMeshes[0]!.position.y.toFixed(3);
     stage.dataset.marble1Y = marbleMeshes[1]!.position.y.toFixed(3);
-    stage.dataset.physicsSteps = String(physicsStepCount);
+    stage.dataset.physicsSteps = String(totalPhysicsSteps);
   }
 
   void now;
@@ -1007,16 +1009,26 @@ async function boot(): Promise<void> {
         engine: "rapier3d",
         mode: "rigid-body",
         courseLength: centreLength,
-        steps: physicsStepCount,
+        steps: totalPhysicsSteps,
         fps: Number(stage.dataset.avgFps ?? 0),
         drawCalls: renderer.info.render.calls,
         triangles: renderer.info.render.triangles,
         state: stage.dataset.raceState,
         winner: winnerName || null
       }),
-      getMarbles: () => marbleBodies.map((body) => {
+      getMarbles: () => marbleBodies.map((body, index) => {
         const position = body.translation();
-        return { x: position.x, y: position.y, z: position.z, radius: MARBLE_RADIUS };
+        const surfaceCentre = laneSamples[index]![lastSampleIndices[index]!]!;
+        const distanceFromTrackCentre = Math.hypot(
+          position.x - surfaceCentre.x,
+          position.y - surfaceCentre.y,
+          position.z - surfaceCentre.z
+        );
+        return {
+          x: position.x, y: position.y, z: position.z,
+          radius: MARBLE_RADIUS,
+          distanceFromExpectedRollingCentre: distanceFromTrackCentre
+        };
       })
     };
   }
