@@ -756,7 +756,7 @@ function resetRace(): void {
   phaseLabel.textContent = "GRID · READY";
   recordStatus.textContent = "Ready to capture · 9:16 physics race";
 
-  const releaseDelay = TEST_MODE ? 260 : 2300;
+  const releaseDelay = TEST_MODE ? 1500 : 2300;
   if (TEST_MODE) {
     countdown.classList.add("is-visible");
     countdownTimers.push(window.setTimeout(() => countdown.classList.remove("is-visible"), 230));
