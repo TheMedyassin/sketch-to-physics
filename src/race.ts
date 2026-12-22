@@ -28,8 +28,9 @@ const MAX_SUBSTEPS = TEST_MODE ? 72 : 12;
 const TEST_TIME_SCALE = 8;
 const MARBLE_RADIUS = 0.36;
 const TRACK_SEGMENTS = TEST_MODE ? 720 : 1080;
-// Keep the production course at full mesh/path resolution. CI uses a still-smooth
-// collision mesh but a lighter render workload so the accelerated race can finish.
+// The detailed channel and glass canopy remain smooth visual meshes. Rapier uses
+// short, overlapping oriented floor/rail colliders for predictable rolling contact.
+const COLLISION_SEGMENTS = TEST_MODE ? 480 : 900;
 const SAMPLE_COUNT = TEST_MODE ? 1800 : 3000;
 
 const renderer = new THREE.WebGLRenderer({
@@ -883,29 +884,68 @@ async function createPhysics(): Promise<void> {
 
   const fixedTrackBody = physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed());
   trackColliders = [];
-  channelBuilds.forEach((build) => {
-    const positionArray = build.geometry.getAttribute("position").array as Float32Array;
-    const indexArray = build.geometry.index?.array;
-    if (!indexArray) throw new Error("The race channel collision mesh has no triangle indices.");
-    const vertices = new Float32Array(positionArray);
-    const indices = new Uint32Array(Array.from(indexArray));
-    // Keep the channel as a two-sided fixed trimesh. The mesh is finely stitched
-    // and the gutter walls provide containment without requiring oriented faces.
-    const colliderDesc = RAPIER.ColliderDesc.trimesh(vertices, indices)
-      .setFriction(0.28)
-      .setRestitution(0.018);
-    trackColliders.push(physicsWorld.createCollider(colliderDesc, fixedTrackBody));
 
-    const coverPositions = build.coverGeometry.getAttribute("position").array as Float32Array;
-    const coverIndices = build.coverGeometry.index?.array;
-    if (!coverIndices) throw new Error("The transparent race-tube cover has no triangle indices.");
-    const coverColliderDesc = RAPIER.ColliderDesc.trimesh(
-      new Float32Array(coverPositions),
-      new Uint32Array(Array.from(coverIndices))
-    )
-      .setFriction(0.08)
-      .setRestitution(0.012);
-    trackColliders.push(physicsWorld.createCollider(coverColliderDesc, fixedTrackBody));
+  // Use deterministic convex primitives for the rolling surface instead of the
+  // previous concave, stitched trimeshes. A dense sequence of overlapping
+  // oriented plates follows the visible channel floor; capsule rails follow
+  // both inside edges. This preserves true Rapier contact without relying on
+  // one-sided triangle edges at tight loop and helix transitions.
+  laneCurves.forEach((curve) => {
+    const frameSamples = computeTransportedFrames(curve, COLLISION_SEGMENTS * 2);
+    for (let i = 0; i < COLLISION_SEGMENTS; i += 1) {
+      const t0 = i / COLLISION_SEGMENTS;
+      const t1 = (i + 1) / COLLISION_SEGMENTS;
+      const tm = (t0 + t1) * 0.5;
+      const start = curve.getPointAt(t0);
+      const end = curve.getPointAt(t1);
+      const centre = start.clone().add(end).multiplyScalar(0.5);
+      const segmentLength = start.distanceTo(end);
+      const halfLength = segmentLength * 0.56;
+      const frameIndex = i * 2 + 1;
+      const tangent = frameSamples.tangents[frameIndex]!;
+      const side = frameSamples.sides[frameIndex]!;
+      const up = frameSamples.ups[frameIndex]!;
+
+      // Box local Z is opposite the curve tangent to keep its basis right-handed;
+      // because the box is symmetric along Z, its collision footprint is unchanged.
+      const floorRotation = new THREE.Quaternion().setFromRotationMatrix(
+        new THREE.Matrix4().makeBasis(side, up, tangent.clone().negate())
+      );
+      const floorCentre = centre.clone().addScaledVector(up, 0.02);
+      const floorCollider = RAPIER.ColliderDesc.cuboid(0.61, 0.10, halfLength)
+        .setFriction(0.32)
+        .setRestitution(0.015)
+        .setTranslation(floorCentre.x, floorCentre.y, floorCentre.z)
+        .setRotation({
+          x: floorRotation.x,
+          y: floorRotation.y,
+          z: floorRotation.z,
+          w: floorRotation.w
+        });
+      trackColliders.push(physicsWorld.createCollider(floorCollider, fixedTrackBody));
+
+      const railRotation = new THREE.Quaternion().setFromUnitVectors(
+        vector(0, 1, 0),
+        tangent
+      );
+      for (const sign of [-1, 1]) {
+        const railCentre = centre.clone()
+          .addScaledVector(side, sign * 0.72)
+          .addScaledVector(up, 0.80);
+        const railCollider = RAPIER.ColliderDesc.capsule(halfLength, 0.18)
+          .setFriction(0.30)
+          .setRestitution(0.012)
+          .setTranslation(railCentre.x, railCentre.y, railCentre.z)
+          .setRotation({
+            x: railRotation.x,
+            y: railRotation.y,
+            z: railRotation.z,
+            w: railRotation.w
+          });
+        trackColliders.push(physicsWorld.createCollider(railCollider, fixedTrackBody));
+      }
+      void tm;
+    }
   });
 
   const bowlPositions = funnelGeometry.getAttribute("position").array as Float32Array;
