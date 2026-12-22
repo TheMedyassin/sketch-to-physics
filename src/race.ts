@@ -227,21 +227,24 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   // Approach the loop at its near-side tangent, descending vertically into
   // the loop. The earlier bottom-entry ramp crossed the loop's own return arc.
   appendSpline(points, [
-    [0, 62, 14], [0, 60, 8], [0, 57, 1], [0, 54, -7],
-    [0, 52, -14], [0, 50, -18.5], [0, 47, -18.5],
-    [0, 44, -18.5], [0, 40, -18.5], [0, 36.5, -18.5]
-  ], 128);
+    [0, 62, 14], [0, 60, 8], [0, 57, 1], [0, 53, -7],
+    [0, 49, -14], [0, 43, -19], [0, 37, -23],
+    [0, 32, -25], [0, 29, -26], [0, 28.5, -26.5]
+  ], 160);
 
   const loopRadius = 8;
   const loopCentreY = 36.5;
   const loopCentreZ = -26.5;
-  const loopStartAngle = Math.PI * 1.5;
+  // Enter at the bottom of the loop, travelling horizontally. This is the
+  // natural roller-coaster tangent; a vertical side-entry was trapping the
+  // racers at the chute/loop transition and could not sustain a full circuit.
+  const loopStartAngle = 0;
   const loopExitDrift = 3.5;
   const loopShapePower = 0.8;
   const signedPower = (value: number) => Math.sign(value) * Math.pow(Math.abs(value), loopShapePower);
-  // A rounded-square superellipse eases the chute into the loop with a gentler
-  // curvature ramp than a mathematically circular entry. Keep a 3.5 m lateral
-  // exit drift so the return arc does not overlap the approach/entry colliders.
+  // A rounded-square superellipse eases the horizontal approach into the loop.
+  // Keep a 3.5 m lateral exit drift so the return arc does not overlap the
+  // approach/entry colliders.
   appendParametric(points, 300, (t) => {
     const angle = loopStartAngle + Math.PI * 2 * t;
     const lateralDrift = loopExitDrift * (t * t * (3 - 2 * t));
@@ -255,9 +258,9 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   // Exit the loop at its laterally offset tangent and continue downward before
   // routing underneath the loop toward the descending helix.
   appendSpline(points, [
-    [3.5, 36.5, -18.5], [3.5, 33.5, -18.5], [3.5, 29, -18.5],
-    [3.5, 26, -13], [1, 24.8, -6], [-5, 24, -12],
-    [-8, 24.5, -25], [-8, 25, -42], [-8, 25, -58]
+    [3.5, 28.5, -26.5], [3.5, 28.5, -33],
+    [2, 27, -40], [-2, 26, -46],
+    [-6, 25, -52], [-8, 25, -58]
   ], 160);
 
   const helixRadius = 5;
@@ -1166,10 +1169,10 @@ function updateRace(now: number, delta: number): void {
     // A tangent-only chase moved the camera through the vertical loop and filled
     // the portrait frame with metal; the lateral frame offset keeps the stunt readable.
     const desiredCamera = midpoint.clone()
-      .addScaledVector(side, 22)
-      .addScaledVector(up, 9)
-      .addScaledVector(tangent, -15);
-    const lookTarget = midpoint.clone().addScaledVector(tangent, 9).addScaledVector(up, 1.2);
+      .addScaledVector(side, 34)
+      .addScaledVector(up, 6)
+      .addScaledVector(tangent, -18);
+    const lookTarget = midpoint.clone().addScaledVector(tangent, 10).addScaledVector(up, 1.4);
     camera.position.lerp(desiredCamera, 1 - Math.pow(0.0007, Math.max(delta, 0.001)));
     camera.lookAt(lookTarget);
   }
