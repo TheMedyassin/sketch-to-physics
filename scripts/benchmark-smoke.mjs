@@ -1047,6 +1047,13 @@ try {
   if (raceWinner !== "CYAN" && raceWinner !== "MAGENTA") {
     throw new Error(`The physics-driven race did not reveal a valid winner: ${raceWinner}`);
   }
+  const finishDiagnostics = await raceStage.evaluate((element) => ({
+    finishProgress: Number(element.dataset.finishProgress),
+    winnerFinishDistance: Number(element.dataset.winnerFinishDistance)
+  }));
+  if (finishDiagnostics.finishProgress < 0.994 || finishDiagnostics.winnerFinishDistance > 3.2) {
+    throw new Error(`The declared winner did not physically reach the final funnel: ${JSON.stringify(finishDiagnostics)}`);
+  }
   const [raceDownload] = await Promise.all([
     page.waitForEvent("download", { timeout: 15000 }),
     page.locator("#record-race").click()
@@ -1057,7 +1064,7 @@ try {
   if (pageErrors.length > 0) {
     throw new Error(`Browser reported errors during the rebuilt race:\\n${pageErrors.join("\\n")}`);
   }
-  console.log(`[smoke] Marble Grand Prix rebuild passed: ${JSON.stringify({ courseDiagnostics, raceMotion, winner: raceWinner, recording: raceDownload.suggestedFilename() })}`);
+  console.log(`[smoke] Marble Grand Prix rebuild passed: ${JSON.stringify({ courseDiagnostics, raceMotion, finishDiagnostics, winner: raceWinner, recording: raceDownload.suggestedFilename() })}`);
 
 
 } finally {

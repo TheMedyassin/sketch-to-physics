@@ -58,8 +58,8 @@ scene.background = new THREE.Color("#090f15");
 scene.fog = new THREE.FogExp2("#090f15", 0.00115);
 scene.environmentIntensity = 0.72;
 
-const camera = new THREE.PerspectiveCamera(54, OUTPUT_WIDTH / OUTPUT_HEIGHT, 0.1, 900);
-camera.position.set(22, 36, -10);
+const camera = new THREE.PerspectiveCamera(58, OUTPUT_WIDTH / OUTPUT_HEIGHT, 0.1, 900);
+camera.position.set(40, 140, 340);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.035).texture;
@@ -902,18 +902,18 @@ function updateCamera(delta: number): void {
     ? visibleMarbles.reduce((sum, marble) => sum + marble.progress, 0) / visibleMarbles.length
     : 1;
   const frame = frameAt(averageProgress);
-  const overview = raceStartedAt === null || performance.now() - raceStartedAt < 1300;
+  const overview = raceStartedAt === null || performance.now() - raceStartedAt < 2100;
   const wideShot = averageProgress < 0.24;
   const desiredPosition = overview
-    ? new THREE.Vector3(22, 36, -10)
+    ? new THREE.Vector3(40, 140, 340)
     : midpoint.clone()
-      .add(new THREE.Vector3(0, wideShot ? 18 : 10.5, 0))
-      .addScaledVector(frame.side, wideShot ? 11 : 7.5)
-      .addScaledVector(frame.tangent, wideShot ? -28 : -18.5);
+      .add(new THREE.Vector3(0, wideShot ? 21 : 13.5, 0))
+      .addScaledVector(frame.side, wideShot ? 9 : 6)
+      .addScaledVector(frame.tangent, wideShot ? -34 : -23);
   const target = overview
-    ? new THREE.Vector3(0, 24, -44)
+    ? new THREE.Vector3(0, 8, -145)
     : midpoint.clone()
-      .addScaledVector(frame.tangent, wideShot ? 8.5 : 5.5)
+      .addScaledVector(frame.tangent, wideShot ? 9.5 : 6.5)
       .addScaledVector(frame.up, 0.5);
   camera.position.lerp(desiredPosition, 1 - Math.pow(0.001, delta));
   camera.lookAt(target);
@@ -923,7 +923,7 @@ function updateRaceState(): void {
   if (raceFinished) return;
   for (const marble of marbles) {
     if (marble.finishedAt !== null) continue;
-    if (marble.progress >= 0.994 || marble.group.position.distanceTo(finishPoint) < 3.2) {
+    if (marble.group.position.distanceTo(finishPoint) < 3.2) {
       marble.finishedAt = raceElapsed;
       if (winnerIndex === null) {
         winnerIndex = marble.color === "CYAN" ? 0 : 1;
@@ -937,20 +937,29 @@ function updateRaceState(): void {
   const allFinished = cyan!.finishedAt !== null && magenta!.finishedAt !== null;
   const winnerHasWaited = winnerTime !== null && raceElapsed - winnerTime > 2.2;
   const bothLost = marbles.every((marble) =>
-    marble.group.position.y < -20 || marble.distanceFromCourse > 8.5
+    marble.group.position.y < -26 || marble.distanceFromCourse > 8.5
   );
-  if (allFinished || winnerHasWaited || bothLost || raceElapsed > 105) {
-    if (winnerIndex === null) {
-      winnerIndex = cyan!.progress >= magenta!.progress ? 0 : 1;
-      stage.dataset.winner = winnerIndex === 0 ? "CYAN" : "MAGENTA";
-    }
+  const timedOut = raceElapsed > 105;
+
+  // Only a marble that physically reaches the finish can win. A lost or
+  // stalled race is reported as failed instead of inventing a winner.
+  if (winnerIndex !== null && (allFinished || winnerHasWaited)) {
     raceFinished = true;
     stage.dataset.raceState = "finished";
+    stage.dataset.finishProgress = Math.max(cyan!.progress, magenta!.progress).toFixed(3);
+    stage.dataset.winnerFinishDistance = marbles[winnerIndex]!.group.position.distanceTo(finishPoint).toFixed(2);
     finishPanel.hidden = false;
     winnerLabel.textContent = winnerIndex === 0 ? "CYAN" : "MAGENTA";
     winnerLabel.style.color = winnerIndex === 0 ? "#53e9ff" : "#ff6ca8";
     phaseLabel.textContent = "FINISH · PHOTO";
-    recordStatus.textContent = "Race complete · physical simulation · record or race again";
+    recordStatus.textContent = "Race complete · both marbles simulated by physics · record or race again";
+  } else if (bothLost || timedOut) {
+    raceFinished = true;
+    stage.dataset.raceState = "failed";
+    stage.dataset.raceFailure = bothLost ? "both-marbles-lost" : "finish-timeout";
+    phaseLabel.textContent = bothLost ? "RACE STOPPED" : "FINISH NOT REACHED";
+    recordStatus.textContent = "The marbles did not reach the finish. Reset the physical race and try again.";
+    finishPanel.hidden = true;
   }
 }
 
