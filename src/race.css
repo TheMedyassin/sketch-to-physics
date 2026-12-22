@@ -1,0 +1,59 @@
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap");
+:root{font-family:"DM Sans",sans-serif;color:#f5f7ff;background:#070b18;font-synthesis:none;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;--cyan:#43e6ff;--pink:#ff5b9d;--muted:#8d9ab8}
+*{box-sizing:border-box}
+html,body{margin:0;min-width:320px;min-height:100%;background:#070b18}
+body.race-page{min-height:100vh;background:radial-gradient(ellipse at 78% 22%,#15284b 0%,#0a1226 36%,#070b18 76%);overflow-x:hidden}
+.race-app{width:min(1320px,calc(100% - 64px));min-height:100vh;margin:0 auto;display:flex;flex-direction:column}
+.race-topbar{height:76px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #ffffff12}
+.race-brand{display:flex;align-items:center;gap:12px;color:#f4f7ff;text-decoration:none;font:800 11px "Manrope",sans-serif;letter-spacing:1.3px}
+.race-brand b{color:#8291b1;font-weight:600}
+.race-brand-mark{width:25px;height:25px;border-radius:8px;background:linear-gradient(145deg,#35dfff,#5964ff);display:flex;align-items:end;justify-content:center;gap:2px;padding:5px;transform:rotate(-8deg)}
+.race-brand-mark i{width:3px;border-radius:3px;background:white}.race-brand-mark i:nth-child(1){height:7px}.race-brand-mark i:nth-child(2){height:13px}.race-brand-mark i:nth-child(3){height:9px}
+.race-live{display:flex;align-items:center;gap:8px;color:#a5b4d2;font-size:9px;font-weight:800;letter-spacing:1.4px}
+.race-live i{width:7px;height:7px;border-radius:50%;background:#49e6a4;box-shadow:0 0 12px #49e6a4}
+.race-layout{flex:1;display:grid;grid-template-columns:minmax(250px,1fr) minmax(300px,460px);align-items:center;gap:clamp(36px,7vw,110px);padding:34px 0 30px}
+.race-copy{max-width:540px}
+.race-eyebrow{margin:0 0 18px;color:#5edfff;font-size:9px;font-weight:800;letter-spacing:2.2px}
+.race-copy h1{margin:0;color:#f5f7ff;font:800 clamp(42px,6.3vw,76px)/.98 "Manrope",sans-serif;letter-spacing:-4px}
+.race-copy h1 em{font-style:normal;color:transparent;background:linear-gradient(90deg,#43e6ff,#9d8bff 48%,#ff69a9);background-clip:text;-webkit-background-clip:text}
+.race-subtitle{max-width:400px;margin:24px 0 30px;color:#9ba8c5;font-size:14px;line-height:1.8}
+.race-stats{display:flex;gap:30px;padding-top:23px;border-top:1px solid #ffffff18}
+.race-stats div{display:flex;flex-direction:column;gap:6px}
+.race-stats strong{font:800 25px "Manrope",sans-serif;color:#f4f7ff}
+.race-stats span{font-size:8px;font-weight:800;letter-spacing:1.2px;color:#7383a5}
+.race-stage-column{width:100%;max-width:460px;justify-self:center}
+.race-frame{width:100%;aspect-ratio:9/16;max-height:min(76vh,820px);margin:0 auto;border:1px solid #7c96c45c;border-radius:22px;padding:7px;background:linear-gradient(145deg,#293d60,#101a31 45%,#39476b);box-shadow:0 30px 100px #0009,0 0 70px #3d6cff20}
+.race-stage{position:relative;width:100%;height:100%;overflow:hidden;border-radius:16px;background:#070b18}
+.race-stage canvas{display:block;width:100%;height:100%;outline:none}
+.race-hud{position:absolute;z-index:2;top:17px;left:18px;right:18px;display:flex;align-items:center;gap:12px;pointer-events:none;text-shadow:0 2px 8px #000}
+.race-hud-brand{font:800 12px "Manrope",sans-serif;letter-spacing:1.2px;color:#fff}
+.race-hud-brand span{color:#64e7ff;font-size:9px}
+.race-progress{height:3px;flex:1;background:#ffffff35;border-radius:5px;overflow:hidden}
+.race-progress span{display:block;width:0;height:100%;background:linear-gradient(90deg,#45e7ff,#ff65a4);box-shadow:0 0 9px #57e8ff}
+.race-lap{color:#dce8ff;font-size:7px;font-weight:800;letter-spacing:1px;white-space:nowrap}
+.race-countdown{position:absolute;z-index:3;inset:0;display:grid;place-items:center;color:white;font:800 96px "Manrope",sans-serif;text-shadow:0 0 35px #55dfff;pointer-events:none;opacity:0}
+.race-countdown.is-visible{opacity:1;animation:count-pop .75s ease both}
+@keyframes count-pop{0%{transform:scale(.55);opacity:0}35%{transform:scale(1);opacity:1}100%{transform:scale(1.12);opacity:0}}
+.race-finish{position:absolute;z-index:4;left:10%;right:10%;top:43%;padding:19px 12px;text-align:center;border:1px solid #ffffff50;border-radius:13px;background:#081126d9;backdrop-filter:blur(12px);box-shadow:0 12px 40px #0008}
+.race-finish[hidden]{display:none}
+.race-finish span,.race-finish small{display:block;color:#9fb0d1;font-size:8px;font-weight:800;letter-spacing:2px}
+.race-finish strong{display:block;margin:8px 0;color:#fff;font:800 28px "Manrope",sans-serif;letter-spacing:2px}
+.race-finish small{font-size:7px;letter-spacing:1px}
+.race-watermark{position:absolute;z-index:2;bottom:15px;left:0;right:0;text-align:center;color:#e7f0ffad;font-size:7px;font-weight:800;letter-spacing:1.8px;text-shadow:0 2px 8px #000;pointer-events:none}
+.race-watermark span{color:#4de5ff}
+.race-controls{display:flex;align-items:center;gap:9px;margin-top:14px;flex-wrap:wrap}
+.race-button{height:43px;display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:0 17px;border:1px solid #ffffff25;border-radius:9px;background:#121d34;color:#eaf2ff;font:700 11px "DM Sans",sans-serif;cursor:pointer;transition:transform .15s,border-color .15s,background .15s}
+.race-button:hover{transform:translateY(-1px);border-color:#6ee8ff88}
+.race-record{background:linear-gradient(100deg,#123d54,#26315c);border-color:#4ddfff65}
+.race-record i{width:8px;height:8px;border-radius:50%;background:#ff526f;box-shadow:0 0 0 4px #ff526f25}
+.race-record.is-recording{background:#551d32;border-color:#ff547b}
+.race-record.is-recording i{animation:record-pulse 1s infinite}
+@keyframes record-pulse{50%{opacity:.35;box-shadow:0 0 0 7px #ff526f16}}
+.race-again{background:#172039}
+.race-again span{font-size:17px;color:#62e6ff}
+.race-record-status{flex-basis:100%;min-height:13px;color:#8291b1;font-size:9px}
+.race-note{margin:8px 0 0;color:#637394;font-size:8px;letter-spacing:.2px}
+.race-footer{height:55px;display:flex;align-items:center;justify-content:space-between;border-top:1px solid #ffffff12;color:#657494;font-size:8px;font-weight:800;letter-spacing:1.2px}
+.race-footer a{color:#91a3c5;text-decoration:none}.race-footer a:hover{color:#56e3ff}
+@media(max-width:800px){.race-app{width:min(100% - 32px,520px)}.race-layout{grid-template-columns:1fr;gap:22px;padding:28px 0}.race-copy{text-align:center;margin:0 auto}.race-copy h1{font-size:48px;letter-spacing:-2.8px}.race-subtitle{margin:14px auto 18px;font-size:12px}.race-stats{justify-content:center;gap:24px;padding-top:15px}.race-stats strong{font-size:20px}.race-stage-column{max-width:min(100%,390px)}.race-frame{max-height:none}.race-topbar{height:62px}.race-footer{font-size:7px}.race-live{font-size:8px}}
+@media(max-width:420px){.race-app{width:calc(100% - 22px)}.race-brand{font-size:9px;letter-spacing:.8px}.race-copy h1{font-size:41px}.race-stats{gap:18px}.race-button{padding:0 12px}.race-record-status{font-size:8px}}

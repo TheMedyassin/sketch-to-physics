@@ -783,3 +783,5 @@ h1 {
     scroll-behavior: auto !important;
   }
 }
+
+.race-launch-link{margin-right:8px;color:#245bff;text-decoration:none;font-size:10px;font-weight:800;letter-spacing:.35px}.race-launch-link:hover{text-decoration:underline}

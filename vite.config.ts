@@ -7,7 +7,8 @@ export default defineConfig({
   input: {
     main: "index.html",
     benchmark: "benchmark.html",
-    physicsSmoke: "physics-smoke.html"
+    physicsSmoke: "physics-smoke.html",
+    race: "race.html"
   },
   build: {
     target: "es2022",
