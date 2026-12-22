@@ -261,7 +261,7 @@ function appendSpiralFunnel(
     target.push(new THREE.Vector3(
       centerX + radius * Math.cos(angle),
       startY + verticalDrop * t,
-      centerZ + radius * Math.sin(angle)
+      centerZ - radius * Math.sin(angle)
     ));
   }
 }
@@ -859,13 +859,18 @@ function updateRace(now: number, delta: number): void {
     const timeScale = TEST_MODE ? 4.0 : 1.0;
     physicsAccumulator += delta * timeScale;
     let steps = 0;
-    while (physicsAccumulator >= PHYSICS_STEP && steps < 12) {
+    // The test runner uses software rendering and can deliver only a few
+    // frames per second. Allow bounded fixed-step catch-up in test mode so
+    // the physical race advances in simulation time instead of appearing
+    // stuck in slow motion. Production keeps a much smaller catch-up budget.
+    const maxPhysicsSteps = TEST_MODE ? 240 : 15;
+    while (physicsAccumulator >= PHYSICS_STEP && steps < maxPhysicsSteps) {
       physics.step(PHYSICS_STEP);
       physicsAccumulator -= PHYSICS_STEP;
       steps += 1;
     }
-    // Avoid an unbounded catch-up spiral on a slow device.
-    if (steps === 12 && physicsAccumulator > PHYSICS_STEP * 3) {
+    // Avoid an unbounded catch-up spiral on slower production devices.
+    if (steps === maxPhysicsSteps && physicsAccumulator > PHYSICS_STEP * 3) {
       physicsAccumulator = PHYSICS_STEP * 3;
     }
     lastRaceElapsed += delta * timeScale;
@@ -887,7 +892,7 @@ function updateRace(now: number, delta: number): void {
 
 function animate(now: number): void {
   animationFrame = window.requestAnimationFrame(animate);
-  const delta = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
+  const delta = Math.min(TEST_MODE ? 0.5 : 0.12, Math.max(0, (now - lastFrame) / 1000));
   lastFrame = now;
   renderedFrames += 1;
   if (now - fpsWindowStart >= 1000) {
