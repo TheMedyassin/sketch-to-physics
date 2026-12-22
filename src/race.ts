@@ -28,7 +28,9 @@ const MAX_SUBSTEPS = TEST_MODE ? 72 : 12;
 const TEST_TIME_SCALE = 8;
 const MARBLE_RADIUS = 0.36;
 const TRACK_SEGMENTS = 1080;
-const SAMPLE_COUNT = 1500;
+// High-resolution path samples are used for marble progress/placement diagnostics;
+// rendered and colliding track tessellation stays at 1080 segments per lane.
+const SAMPLE_COUNT = 3000;
 
 const renderer = new THREE.WebGLRenderer({
   antialias: true,
@@ -70,6 +72,10 @@ let countdownTimers: number[] = [];
 let physicsWorld: any = null;
 let marbleBodies: any[] = [];
 let marbleColliders: any[] = [];
+let trackColliders: any[] = [];
+let trackContactChecks = [0, 0];
+let trackContactFrames = [0, 0];
+let trackContactBins: number[][] = [Array(24).fill(0), Array(24).fill(0)];
 let marbleMeshes: THREE.Group[] = [];
 let laneCurves: THREE.CatmullRomCurve3[] = [];
 let laneSamples: THREE.Vector3[][] = [];
@@ -342,6 +348,18 @@ function buildLaneCurve(sign: number): THREE.CatmullRomCurve3 {
 laneCurves = [buildLaneCurve(-1), buildLaneCurve(1)];
 const START_SAMPLE_INDEX = Math.max(1, Math.floor(SAMPLE_COUNT * 0.012));
 
+function buildRollingSamples(curve: THREE.CatmullRomCurve3): THREE.Vector3[] {
+  const frames = computeTransportedFrames(curve, SAMPLE_COUNT);
+  const samples: THREE.Vector3[] = [];
+  for (let i = 0; i <= SAMPLE_COUNT; i += 1) {
+    const point = curve.getPointAt(i / SAMPLE_COUNT);
+    // The sphere centre is one radius above the channel's real inner floor.
+    point.addScaledVector(frames.ups[i]!, -0.08 + MARBLE_RADIUS + 0.002);
+    samples.push(point);
+  }
+  return samples;
+}
+
 type ChannelBuild = { geometry: THREE.BufferGeometry; samples: THREE.Vector3[] };
 
 function buildChannel(curve: THREE.CatmullRomCurve3): ChannelBuild {
@@ -403,7 +421,7 @@ trackGroup.name = "Marble Grand Prix · engineered multi-stage course";
 scene.add(trackGroup);
 
 const channelBuilds = laneCurves.map((curve) => buildChannel(curve));
-laneSamples = channelBuilds.map((build) => build.samples);
+laneSamples = laneCurves.map((curve) => buildRollingSamples(curve));
 
 const laneMaterials = [cyanAccent, magentaAccent];
 channelBuilds.forEach((build, index) => {
@@ -729,6 +747,7 @@ async function createPhysics(): Promise<void> {
   physicsWorld.numInternalPgsIterations = 2;
 
   const fixedTrackBody = physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  trackColliders = [];
   channelBuilds.forEach((build) => {
     const positionArray = build.geometry.getAttribute("position").array as Float32Array;
     const indexArray = build.geometry.index?.array;
@@ -738,7 +757,7 @@ async function createPhysics(): Promise<void> {
     const colliderDesc = RAPIER.ColliderDesc.trimesh(vertices, indices)
       .setFriction(0.72)
       .setRestitution(0.018);
-    physicsWorld.createCollider(colliderDesc, fixedTrackBody);
+    trackColliders.push(physicsWorld.createCollider(colliderDesc, fixedTrackBody));
   });
 
   const bowlPositions = funnelGeometry.getAttribute("position").array as Float32Array;
@@ -748,7 +767,7 @@ async function createPhysics(): Promise<void> {
     new Float32Array(bowlPositions),
     new Uint32Array(Array.from(bowlIndices))
   ).setFriction(0.64).setRestitution(0.025);
-  physicsWorld.createCollider(bowlCollider, fixedTrackBody);
+  trackColliders.push(physicsWorld.createCollider(bowlCollider, fixedTrackBody));
 
   marbleBodies = [];
   marbleColliders = [];
@@ -786,6 +805,9 @@ function resetRace(): void {
   firstFinishAt = null;
   physicsAccumulator = 0;
   lastSampleIndices = [0, 0];
+  trackContactChecks = [0, 0];
+  trackContactFrames = [0, 0];
+  trackContactBins = [Array(24).fill(0), Array(24).fill(0)];
   finishPanel.hidden = true;
   countdown.classList.remove("is-visible");
   countdown.textContent = TEST_MODE ? "GO" : "3";
@@ -866,6 +888,18 @@ function closestSample(position: THREE.Vector3, samples: THREE.Vector3[], previo
   return bestIndex;
 }
 
+function hasTrackContact(index: number): boolean {
+  if (!physicsWorld || !marbleColliders[index]) return false;
+  let touchingTrack = false;
+  physicsWorld.contactPairsWith(marbleColliders[index], (otherCollider: any) => {
+    if (!trackColliders.some((trackCollider) => trackCollider.handle === otherCollider.handle)) return;
+    physicsWorld.contactPair(marbleColliders[index], otherCollider, (manifold: any) => {
+      if (manifold.numContacts() > 0) touchingTrack = true;
+    });
+  });
+  return touchingTrack;
+}
+
 function updateProgress(): number[] {
   const progress: number[] = [];
   for (let i = 0; i < marbleBodies.length; i += 1) {
@@ -913,6 +947,16 @@ function updateRace(now: number, delta: number): void {
   }
 
   const progress = updateProgress();
+  if (raceRunning && TEST_MODE) {
+    for (let i = 0; i < marbleBodies.length; i += 1) {
+      trackContactChecks[i] += 1;
+      const bin = Math.min(23, Math.max(0, Math.floor(progress[i]! * 24)));
+      if (hasTrackContact(i)) {
+        trackContactFrames[i] += 1;
+        trackContactBins[i]![bin] += 1;
+      }
+    }
+  }
   const averageProgress = (progress[0]! + progress[1]!) * 0.5;
   progressFill.style.width = (averageProgress * 100).toFixed(1) + "%";
 
@@ -1079,7 +1123,14 @@ async function boot(): Promise<void> {
         drawCalls: renderer.info.render.calls,
         triangles: renderer.info.render.triangles,
         state: stage.dataset.raceState,
-        winner: winnerName || null
+        winner: winnerName || null,
+        trackContactChecks: [...trackContactChecks],
+        trackContactFrames: [...trackContactFrames],
+        trackContactRatios: trackContactChecks.map((checks, index) =>
+          checks > 0 ? trackContactFrames[index]! / checks : 0
+        ),
+        trackContactCoverage: trackContactBins.map((bins) => bins.filter((count) => count > 0).length),
+        trackContactBins: trackContactBins.map((bins) => [...bins])
       }),
       getMarbles: () => marbleBodies.map((body, index) => {
         const position = body.translation();
@@ -1097,7 +1148,8 @@ async function boot(): Promise<void> {
           radius: MARBLE_RADIUS,
           pathSample,
           progress: pathSample / (laneSamples[index]!.length - 1),
-          distanceFromExpectedRollingCentre: distanceFromTrackCentre
+          distanceFromExpectedRollingCentre: distanceFromTrackCentre,
+          touchingTrack: hasTrackContact(index)
         };
       })
     };
