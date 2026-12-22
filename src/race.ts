@@ -200,14 +200,14 @@ const goldMaterial = new THREE.MeshStandardMaterial({ color: "#f8c76b", metalnes
 function createEnergyShader(color: string): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color(color) } },
-    vertexShader: \`
+    vertexShader: `
       varying vec2 vUv;
       void main() {
         vUv = uv;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
-    \`,
-    fragmentShader: \`
+    `,
+    fragmentShader: `
       uniform float uTime;
       uniform vec3 uColor;
       varying vec2 vUv;
@@ -217,7 +217,7 @@ function createEnergyShader(color: string): THREE.ShaderMaterial {
         float glow = 0.5 + pulse * 0.55 + dash * 0.35;
         gl_FragColor = vec4(uColor * glow, 0.88);
       }
-    \`,
+    `,
     transparent: true,
     blending: THREE.AdditiveBlending,
     depthWrite: false
