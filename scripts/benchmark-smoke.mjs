@@ -998,7 +998,11 @@ try {
   if (!(await page.locator("#record-race").getAttribute("class"))?.includes("is-recording")) {
     throw new Error("The Reel recorder did not enter its recording state.");
   }
-  await delay(450);
+  await page.waitForFunction(
+    () => (window.__MARBLE_RACE_TEST__?.getState()?.recordingCompositeFrames ?? 0) >= 2,
+    null,
+    { timeout: 8000, polling: 100 }
+  );
   const activeRecordingProbe = await page.evaluate(() => window.__MARBLE_RACE_TEST__?.getState() ?? null);
   if (!activeRecordingProbe || activeRecordingProbe.recordingCompositeFrames < 2) {
     throw new Error("The 9:16 recording compositor did not capture active race frames.");
