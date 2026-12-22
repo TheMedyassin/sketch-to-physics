@@ -939,7 +939,9 @@ try {
   try {
     await page.waitForFunction(
       () => document.querySelector("#race-stage canvas") !== null
-        && ["racing", "finished"].includes(document.querySelector("#race-stage")?.dataset.raceState ?? ""),
+        && document.querySelector("#race-stage")?.dataset.physicsStatus === "ready"
+        && ["countdown", "racing", "finished"].includes(document.querySelector("#race-stage")?.dataset.raceState ?? "")
+        && document.querySelector("#race-stage")?.dataset.trackQuality === "grand-prix-physics-v1",
       null,
       { timeout: 30000, polling: 100 }
     );
@@ -957,15 +959,45 @@ try {
   if (raceDimensions.width !== 720 || raceDimensions.height !== 1280) {
     throw new Error(`Reel canvas must be 720×1280. Received: ${JSON.stringify(raceDimensions)}`);
   }
+
+  const initialRaceProbe = await page.evaluate(() => window.__MARBLE_RACE_TEST__?.getState() ?? null);
+  if (!initialRaceProbe || !initialRaceProbe.physicsReady
+    || initialRaceProbe.trackVersion !== "grand-prix-physics-v1"
+    || initialRaceProbe.trackLength < 300
+    || initialRaceProbe.collisionTriangles < 10000
+    || initialRaceProbe.marbles.length !== 2) {
+    throw new Error(`The new course/physics world did not initialise as expected: ${JSON.stringify(initialRaceProbe)}`);
+  }
+  if (initialRaceProbe.recordingCompositeFrames !== 0) {
+    throw new Error("The recording compositor should not copy frames while recording is idle.");
+  }
+  await delay(450);
+  const idleRaceProbe = await page.evaluate(() => window.__MARBLE_RACE_TEST__?.getState() ?? null);
+  if (!idleRaceProbe || idleRaceProbe.recordingCompositeFrames !== 0) {
+    throw new Error("Idle gameplay is still performing unnecessary recording-canvas copies.");
+  }
+  if (idleRaceProbe.drawCalls > 80) {
+    throw new Error(`The instanced race scene exceeded its draw-call budget: ${idleRaceProbe.drawCalls}`);
+  }
+  const raceMovement = idleRaceProbe.marbles.some((marble) => marble.progress > 0.015 || marble.speed > 0.5);
+  if (!raceMovement && idleRaceProbe.state !== "finished") {
+    throw new Error(`The Jolt marbles did not begin moving under gravity: ${JSON.stringify(idleRaceProbe.marbles)}`);
+  }
+
   await page.locator("#record-race").click();
   if (!(await page.locator("#record-race").getAttribute("class"))?.includes("is-recording")) {
     throw new Error("The Reel recorder did not enter its recording state.");
+  }
+  await delay(450);
+  const activeRecordingProbe = await page.evaluate(() => window.__MARBLE_RACE_TEST__?.getState() ?? null);
+  if (!activeRecordingProbe || activeRecordingProbe.recordingCompositeFrames < 2) {
+    throw new Error("The 9:16 recording compositor did not capture active race frames.");
   }
   await page.waitForFunction(
     () => document.querySelector("#race-stage")?.dataset.raceState === "finished"
       && document.querySelector("#race-finish")?.hidden === false,
     null,
-    { timeout: 15000 }
+    { timeout: 30000 }
   );
   const raceWinner = await page.locator("#race-winner").textContent();
   if (raceWinner !== "CYAN" && raceWinner !== "MAGENTA") {
