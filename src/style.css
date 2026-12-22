@@ -650,6 +650,99 @@ h1 {
 
 .footer-indicator { width: 6px; height: 6px; }
 
+.experiment-library {
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px 13px;
+  border-top: 1px solid #edf0f5;
+  background: #fff;
+}
+
+.experiment-library-heading,
+.experiment-library-heading > div {
+  display: flex;
+  align-items: center;
+}
+
+.experiment-library-heading {
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.experiment-library-heading > div {
+  gap: 10px;
+  min-width: 0;
+}
+
+.experiment-library-heading h2 {
+  margin: 0;
+  color: #454d5b;
+  font-family: "Manrope", sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: -0.2px;
+}
+
+#experiments-count,
+.experiment-library-heading p {
+  margin: 0;
+  color: #98a1b0;
+  font-size: 9px;
+}
+
+.experiment-library-row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.experiment-load-row {
+  grid-template-columns: 150px minmax(0, 1fr) auto auto;
+}
+
+.experiment-control-label {
+  color: #98a1b0;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+}
+
+.experiment-library input,
+.experiment-library select {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid #dfe4ed;
+  border-radius: 7px;
+  background: #fbfcfe;
+  color: #454d5b;
+  font: inherit;
+  font-size: 11px;
+}
+
+.experiment-library input:focus,
+.experiment-library select:focus {
+  border-color: #9eafe0;
+  outline: 2px solid rgb(36 91 255 / 12%);
+  outline-offset: 1px;
+}
+
+.experiment-library input:disabled,
+.experiment-library select:disabled {
+  color: #a0a8b5;
+  cursor: not-allowed;
+}
+
+.experiment-status {
+  min-height: 14px;
+  margin: 0;
+  color: #8993a3;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
 .page-footer {
   display: flex;
   justify-content: space-between;
@@ -673,6 +766,13 @@ h1 {
   .inspector-panel { padding: 16px; }
   .simulation-tools { width: 100%; justify-content: flex-start; }
   .viewport { height: 54vh; min-height: 300px; }
+  .experiment-library { padding: 14px; }
+  .experiment-library-heading { align-items: flex-start; flex-direction: column; gap: 5px; }
+  .experiment-library-heading > div { flex-wrap: wrap; }
+  .experiment-library-row,
+  .experiment-load-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .experiment-control-label { grid-column: 1 / -1; }
+  .experiment-load-row select { grid-column: 1 / -1; }
   .page-footer { font-size: 10px; }
 }
 
