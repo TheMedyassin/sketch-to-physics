@@ -211,8 +211,8 @@ function appendParametric(
 function buildCentreCurve(): THREE.CatmullRomCurve3 {
   const points: THREE.Vector3[] = [];
   appendSpline(points, [
-    [0, 46, 10], [0, 45, 5], [-4, 42, 0], [4, 38, -7],
-    [0, 35, -14], [0, 32, -20], [0, 30, -25]
+    [0, 46, 10], [0, 46, 4], [0, 44, -3], [-2, 41, -10],
+    [3, 38, -16], [0, 34, -22], [0, 30, -25]
   ], 84);
 
   const loopRadius = 4;
@@ -286,6 +286,7 @@ function buildLaneCurve(sign: number): THREE.CatmullRomCurve3 {
 }
 
 laneCurves = [buildLaneCurve(-1), buildLaneCurve(1)];
+const START_SAMPLE_INDEX = Math.max(1, Math.floor(SAMPLE_COUNT * 0.012));
 
 type ChannelBuild = { geometry: THREE.BufferGeometry; samples: THREE.Vector3[] };
 
@@ -696,10 +697,7 @@ async function createPhysics(): Promise<void> {
   marbleBodies = [];
   marbleColliders = [];
   laneCurves.forEach((curve, index) => {
-    const startPoint = curve.getPointAt(0.012);
-    const frame = curve.computeFrenetFrames(1, false);
-    const startNormal = frame.normals[0]!;
-    startPoint.addScaledVector(startNormal, 0.12 + MARBLE_RADIUS + 0.045);
+    const startPoint = laneSamples[index]![START_SAMPLE_INDEX]!.clone();
 
     const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(startPoint.x, startPoint.y, startPoint.z)
@@ -742,9 +740,7 @@ function resetRace(): void {
 
   laneCurves.forEach((curve, index) => {
     const body = marbleBodies[index]!;
-    const point = curve.getPointAt(0.012);
-    const frames = curve.computeFrenetFrames(1, false);
-    point.addScaledVector(frames.normals[0]!, 0.12 + MARBLE_RADIUS + 0.055);
+    const point = laneSamples[index]![START_SAMPLE_INDEX]!.clone();
     body.setTranslation({ x: point.x, y: point.y, z: point.z }, true);
     body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
     body.setLinvel({ x: 0, y: 0, z: 0 }, true);
@@ -1018,15 +1014,20 @@ async function boot(): Promise<void> {
       }),
       getMarbles: () => marbleBodies.map((body, index) => {
         const position = body.translation();
-        const surfaceCentre = laneSamples[index]![lastSampleIndices[index]!]!;
+        const pathSample = lastSampleIndices[index]!;
+        const surfaceCentre = laneSamples[index]![pathSample]!;
         const distanceFromTrackCentre = Math.hypot(
           position.x - surfaceCentre.x,
           position.y - surfaceCentre.y,
           position.z - surfaceCentre.z
         );
+        const velocity = body.linvel();
         return {
           x: position.x, y: position.y, z: position.z,
+          vx: velocity.x, vy: velocity.y, vz: velocity.z,
           radius: MARBLE_RADIUS,
+          pathSample,
+          progress: pathSample / (laneSamples[index]!.length - 1),
           distanceFromExpectedRollingCentre: distanceFromTrackCentre
         };
       })
