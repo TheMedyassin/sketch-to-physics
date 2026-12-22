@@ -21,6 +21,8 @@ const winnerLabel = required<HTMLElement>("#race-winner");
 
 const OUTPUT_WIDTH = 720;
 const OUTPUT_HEIGHT = 1280;
+const PREVIEW_WIDTH = 540;
+const PREVIEW_HEIGHT = 960;
 const RECORD_FPS = 30;
 const TEST_MODE = new URLSearchParams(window.location.search).get("test") === "1";
 const PHYSICS_STEP = 1 / 120;
@@ -50,6 +52,11 @@ declare global {
         collisionTriangles: number;
         drawCalls: number;
         recordingCompositeFrames: number;
+        previewWidth: number;
+        previewHeight: number;
+        captureWidth: number;
+        captureHeight: number;
+        fps: number;
         winner: string | null;
         marbles: Array<{ color: string; position: [number, number, number]; speed: number; progress: number }>;
       };
@@ -65,7 +72,7 @@ const renderer = new THREE.WebGLRenderer({
   depth: true
 });
 renderer.setPixelRatio(1);
-renderer.setSize(OUTPUT_WIDTH, OUTPUT_HEIGHT, false);
+renderer.setSize(PREVIEW_WIDTH, PREVIEW_HEIGHT, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
@@ -80,6 +87,9 @@ const recordingContext = recordingCanvas.getContext("2d");
 if (!recordingContext) throw new Error("The Reel recording compositor could not be created.");
 
 let recordingCompositeFrames = 0;
+let renderedFrames = 0;
+let fpsWindowStart = performance.now();
+let currentFps = 0;
 let recorder: MediaRecorder | null = null;
 let recordingStream: MediaStream | null = null;
 let recordedChunks: BlobPart[] = [];
@@ -304,12 +314,12 @@ const finishPoint = route.getPointAt(1);
 const startPoint = route.getPointAt(0.006);
 const startTangent = route.getTangentAt(0.006).normalize();
 
-const PIPE_SEGMENTS = 1500;
-const PIPE_RADIAL_SEGMENTS = 20;
+const PIPE_SEGMENTS = 1200;
+const PIPE_RADIAL_SEGMENTS = 16;
 const renderTubeGeometry = new THREE.TubeGeometry(route, PIPE_SEGMENTS, PIPE_RADIUS, PIPE_RADIAL_SEGMENTS, false);
 renderTubeGeometry.computeVertexNormals();
 
-const collisionTubeGeometry = new THREE.TubeGeometry(route, 900, PIPE_RADIUS, 12, false);
+const collisionTubeGeometry = new THREE.TubeGeometry(route, 700, PIPE_RADIUS, 10, false);
 const collisionPositions = new Float32Array(collisionTubeGeometry.attributes.position.array);
 const collisionIndices = collisionTubeGeometry.index!.array as Uint16Array | Uint32Array;
 
@@ -319,13 +329,14 @@ const pipeMaterial = new THREE.MeshPhysicalMaterial({
   roughness: 0.14,
   clearcoat: 1,
   clearcoatRoughness: 0.06,
-  transmission: 0.16,
-  thickness: 0.38,
+  transmission: 0,
+  thickness: 0.12,
   transparent: true,
-  opacity: 0.28,
+  opacity: 0.2,
   side: THREE.DoubleSide,
+  forceSinglePass: true,
   depthWrite: false,
-  envMapIntensity: 1.15
+  envMapIntensity: 1.0
 });
 const pipe = new THREE.Mesh(renderTubeGeometry, pipeMaterial);
 pipe.renderOrder = 2;
@@ -361,7 +372,7 @@ const floorMaterial = new THREE.MeshStandardMaterial({
 });
 
 // Four uninterrupted metal rails trace the pipe and make the scale readable.
-const railFrameCount = 760;
+const railFrameCount = 640;
 const railFrames = route.computeFrenetFrames(railFrameCount, false);
 for (let rail = 0; rail < 4; rail += 1) {
   const angle = (rail * Math.PI) / 2 + Math.PI / 4;
@@ -376,18 +387,18 @@ for (let rail = 0; rail < 4; rail += 1) {
     railPoints.push(point);
   }
   const railCurve = new THREE.CatmullRomCurve3(railPoints, false, "centripetal", 0.25);
-  const mesh = new THREE.Mesh(new THREE.TubeGeometry(railCurve, 820, 0.055, 8, false), railMaterial);
+  const mesh = new THREE.Mesh(new THREE.TubeGeometry(railCurve, 640, 0.055, 7, false), railMaterial);
   mesh.castShadow = false;
   scene.add(mesh);
 }
 
 // Repeated metal hoops and braced supports are instanced to control draw calls.
-const hoopCount = 88;
+const hoopCount = 72;
 const hoopGeometry = new THREE.TorusGeometry(PIPE_RADIUS + 0.105, 0.065, 9, 24);
 const hoops = new THREE.InstancedMesh(hoopGeometry, warmSteel, hoopCount);
 hoops.instanceMatrix.setUsage(THREE.StaticDrawUsage);
 
-const supportCount = 54;
+const supportCount = 44;
 const supportLegs = new THREE.InstancedMesh(
   new THREE.CylinderGeometry(0.075, 0.105, 1, 8),
   darkSteel,
@@ -878,6 +889,12 @@ function animate(now: number): void {
   animationFrame = window.requestAnimationFrame(animate);
   const delta = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
   lastFrame = now;
+  renderedFrames += 1;
+  if (now - fpsWindowStart >= 1000) {
+    currentFps = renderedFrames * 1000 / (now - fpsWindowStart);
+    renderedFrames = 0;
+    fpsWindowStart = now;
+  }
   updateRace(now, delta);
   renderer.render(scene, camera);
   // The expensive 720×1280 canvas copy is performed only during an active
@@ -941,6 +958,11 @@ async function initialiseRace(): Promise<void> {
         collisionTriangles: collisionIndices.length / 3,
         drawCalls: renderer.info.render.calls,
         recordingCompositeFrames,
+        previewWidth: renderer.domElement.width,
+        previewHeight: renderer.domElement.height,
+        captureWidth: OUTPUT_WIDTH,
+        captureHeight: OUTPUT_HEIGHT,
+        fps: currentFps,
         winner: raceWinner === null ? null : marbles[raceWinner]?.color ?? null,
         marbles: marbles.map((marble) => {
           const transform = physics!.readTransform(marble.body);
@@ -979,6 +1001,9 @@ recordButton.addEventListener("click", () => {
   }
   try {
     recordingCompositeFrames = 0;
+    // Render the full-size portrait image only while recording. The normal
+    // preview stays at 540×960 to keep idle gameplay responsive.
+    renderer.setSize(OUTPUT_WIDTH, OUTPUT_HEIGHT, false);
     recordingStream = recordingCanvas.captureStream(RECORD_FPS);
     const mimeType = [
       "video/webm;codecs=vp9",
@@ -1001,6 +1026,7 @@ recordButton.addEventListener("click", () => {
       if (event.data.size > 0) recordedChunks.push(event.data);
     });
     recorder.addEventListener("stop", () => {
+      renderer.setSize(PREVIEW_WIDTH, PREVIEW_HEIGHT, false);
       const blob = new Blob(recordedChunks, { type: mimeType });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
