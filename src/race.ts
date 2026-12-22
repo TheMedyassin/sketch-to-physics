@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import "./race.css";
 
 function getRequiredElement<T extends HTMLElement>(selector: string): T {
@@ -108,21 +109,42 @@ function drawRecordingComposite(): void {
 }
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color("#070b18");
-scene.fog = new THREE.FogExp2("#070b18", 0.0065);
+scene.background = new THREE.Color("#0b1118");
+scene.fog = new THREE.FogExp2("#0b1118", 0.0062);
+scene.environmentIntensity = 0.82;
 
-const camera = new THREE.PerspectiveCamera(39, OUTPUT_WIDTH / OUTPUT_HEIGHT, 0.1, 500);
-camera.position.set(0, 12, 20);
+const camera = new THREE.PerspectiveCamera(37, OUTPUT_WIDTH / OUTPUT_HEIGHT, 0.1, 520);
+camera.position.set(0, 13, 22);
 
-scene.add(new THREE.HemisphereLight("#c4e7ff", "#10172d", 1.65));
-const keyLight = new THREE.DirectionalLight("#e7f5ff", 2.3);
-keyLight.position.set(-12, 24, 18);
-scene.add(keyLight);
-const cyanLight = new THREE.PointLight("#21dfff", 95, 48, 2);
-const pinkLight = new THREE.PointLight("#ff4f9b", 85, 44, 2);
-scene.add(cyanLight, pinkLight);
-const ambientGlow = new THREE.PointLight("#645cff", 75, 100, 2);
-scene.add(ambientGlow);
+const pmremGenerator = new THREE.PMREMGenerator(renderer);
+scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+pmremGenerator.dispose();
+
+scene.add(new THREE.HemisphereLight("#dce8ee", "#202a35", 1.05));
+const keyLight = new THREE.DirectionalLight("#fff2dc", 3.25);
+keyLight.position.set(-34, 72, 42);
+keyLight.target.position.set(0, 0, -104);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.camera.near = 0.5;
+keyLight.shadow.camera.far = 430;
+keyLight.shadow.camera.left = -62;
+keyLight.shadow.camera.right = 62;
+keyLight.shadow.camera.top = 46;
+keyLight.shadow.camera.bottom = -256;
+keyLight.shadow.bias = -0.00012;
+keyLight.shadow.normalBias = 0.035;
+keyLight.shadow.radius = 4;
+scene.add(keyLight, keyLight.target);
+
+const fillLight = new THREE.DirectionalLight("#83b6d0", 1.05);
+fillLight.position.set(25, 20, -90);
+scene.add(fillLight);
+
+const cyanLight = new THREE.PointLight("#40d6e8", 24, 30, 2);
+const pinkLight = new THREE.PointLight("#ed5c91", 22, 30, 2);
+const ambientGlow = new THREE.PointLight("#d3a875", 28, 78, 2);
+scene.add(cyanLight, pinkLight, ambientGlow);
 
 const basePoints = [
   new THREE.Vector3(0, 1.5, 2),
@@ -164,81 +186,161 @@ function sideVector(tangent: THREE.Vector3): THREE.Vector3 {
   return new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
 }
 
-function createOffsetCurve(offset: number): THREE.CatmullRomCurve3 {
+function frameAt(progress: number): { point: THREE.Vector3; tangent: THREE.Vector3; side: THREE.Vector3; up: THREE.Vector3 } {
+  const t = THREE.MathUtils.clamp(progress, 0, 1);
+  const point = centerCurve.getPointAt(t);
+  const tangent = centerCurve.getTangentAt(t).normalize();
+  let side = sideVector(tangent);
+  let up = side.clone().cross(tangent).normalize();
+  const before = centerCurve.getTangentAt(Math.max(0, t - 0.006));
+  const after = centerCurve.getTangentAt(Math.min(1, t + 0.006));
+  const turn = before.x * after.z - before.z * after.x;
+  const bank = THREE.MathUtils.clamp(turn * 8.5, -0.24, 0.24);
+  const bankRotation = new THREE.Quaternion().setFromAxisAngle(tangent, bank);
+  side = side.applyQuaternion(bankRotation).normalize();
+  up = up.applyQuaternion(bankRotation).normalize();
+  return { point, tangent, side, up };
+}
+
+function createOffsetCurve(offset: number, height = 0): THREE.CatmullRomCurve3 {
   const points: THREE.Vector3[] = [];
-  for (let i = 0; i <= 240; i += 1) {
-    const t = i / 240;
-    const point = centerCurve.getPointAt(t);
-    const side = sideVector(centerCurve.getTangentAt(t));
-    point.addScaledVector(side, offset);
-    points.push(point);
+  for (let i = 0; i <= 300; i += 1) {
+    const frame = frameAt(i / 300);
+    points.push(frame.point.clone().addScaledVector(frame.side, offset).addScaledVector(frame.up, height));
   }
-  return new THREE.CatmullRomCurve3(points, false, "centripetal", 0.35);
+  return new THREE.CatmullRomCurve3(points, false, "centripetal", 0.3);
 }
 
 function createLaneCurve(sign: number): THREE.CatmullRomCurve3 {
   const points: THREE.Vector3[] = [];
-  for (let i = 0; i <= 260; i += 1) {
-    const t = i / 260;
-    const point = centerCurve.getPointAt(t);
-    point.addScaledVector(sideVector(centerCurve.getTangentAt(t)), laneOffset(t) * sign);
-    points.push(point);
+  for (let i = 0; i <= 320; i += 1) {
+    const t = i / 320;
+    const frame = frameAt(t);
+    points.push(frame.point.clone().addScaledVector(frame.side, laneOffset(t) * sign));
   }
   return new THREE.CatmullRomCurve3(points, false, "centripetal", 0.3);
 }
 
 const laneCurves = [createLaneCurve(-1), createLaneCurve(1)];
-const bedMaterial = new THREE.MeshPhysicalMaterial({
-  color: "#111d34", metalness: 0.82, roughness: 0.27, clearcoat: 0.7, clearcoatRoughness: 0.2,
-  side: THREE.DoubleSide
-});
-const edgeMaterial = new THREE.MeshStandardMaterial({ color: "#a9c5dc", metalness: 0.9, roughness: 0.19, emissive: "#142b48", emissiveIntensity: 0.7 });
-const cyanMaterial = new THREE.MeshStandardMaterial({ color: "#62eaff", metalness: 0.48, roughness: 0.2, emissive: "#10bfe9", emissiveIntensity: 2.5 });
-const pinkMaterial = new THREE.MeshStandardMaterial({ color: "#ff6ca8", metalness: 0.5, roughness: 0.2, emissive: "#f02d80", emissiveIntensity: 2.25 });
-const dividerMaterial = new THREE.MeshStandardMaterial({ color: "#9b8cff", metalness: 0.65, roughness: 0.25, emissive: "#594aff", emissiveIntensity: 1.5 });
-const goldMaterial = new THREE.MeshStandardMaterial({ color: "#f8c76b", metalness: 0.78, roughness: 0.22, emissive: "#b97824", emissiveIntensity: 0.7 });
 
-// Custom animated lane shaders add travelling energy pulses to the track surface.
-function createEnergyShader(color: string): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color(color) } },
-    vertexShader: `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: `
-      uniform float uTime;
-      uniform vec3 uColor;
-      varying vec2 vUv;
-      void main() {
-        float pulse = 0.5 + 0.5 * sin(vUv.y * 110.0 - uTime * 5.0);
-        float dash = smoothstep(0.15, 0.48, sin(vUv.y * 24.0 - uTime * 2.0) * 0.5 + 0.5);
-        float glow = 0.5 + pulse * 0.55 + dash * 0.35;
-        gl_FragColor = vec4(uColor * glow, 0.88);
-      }
-    `,
-    transparent: true,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
-  });
+function createBrushedMetalTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Could not create the track's brushed-metal surface texture.");
+  context.fillStyle = "#92999f";
+  context.fillRect(0, 0, 512, 512);
+  let seed = 18273;
+  const random = (): number => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < 9200; i += 1) {
+    const y = random() * 512;
+    const alpha = 0.012 + random() * 0.045;
+    context.strokeStyle = random() > 0.52
+      ? "rgba(255,255,255," + alpha.toFixed(3) + ")"
+      : "rgba(12,20,27," + alpha.toFixed(3) + ")";
+    context.lineWidth = 0.35 + random() * 0.8;
+    context.beginPath();
+    context.moveTo(0, y);
+    context.lineTo(512, y + (random() - 0.5) * 1.4);
+    context.stroke();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(2, 34);
+  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }
-const cyanEnergy = createEnergyShader("#39dfff");
-const pinkEnergy = createEnergyShader("#ff4b9b");
 
+const brushedMetal = createBrushedMetalTexture();
+const bedMaterial = new THREE.MeshPhysicalMaterial({
+  color: "#8a969f", map: brushedMetal, metalness: 0.88, roughness: 0.29,
+  clearcoat: 0.28, clearcoatRoughness: 0.22, side: THREE.DoubleSide
+});
+const deckMaterial = new THREE.MeshPhysicalMaterial({
+  color: "#394957", metalness: 0.78, roughness: 0.34, clearcoat: 0.34,
+  clearcoatRoughness: 0.25, side: THREE.DoubleSide
+});
+const edgeMaterial = new THREE.MeshPhysicalMaterial({
+  color: "#b9c5ca", metalness: 0.96, roughness: 0.17, clearcoat: 0.65
+});
+const frameMaterial = new THREE.MeshStandardMaterial({
+  color: "#202b34", metalness: 0.84, roughness: 0.38
+});
+const gasketMaterial = new THREE.MeshStandardMaterial({
+  color: "#111a20", metalness: 0.16, roughness: 0.76
+});
+const hardwareMaterial = new THREE.MeshStandardMaterial({
+  color: "#9ca7aa", metalness: 0.94, roughness: 0.2
+});
+const cyanMaterial = new THREE.MeshStandardMaterial({
+  color: "#61e4ed", metalness: 0.68, roughness: 0.24,
+  emissive: "#167d88", emissiveIntensity: 0.55
+});
+const pinkMaterial = new THREE.MeshStandardMaterial({
+  color: "#f17c9e", metalness: 0.68, roughness: 0.24,
+  emissive: "#7b294b", emissiveIntensity: 0.5
+});
+const dividerMaterial = new THREE.MeshStandardMaterial({
+  color: "#697982", metalness: 0.9, roughness: 0.25
+});
+const goldMaterial = new THREE.MeshStandardMaterial({
+  color: "#c6a16b", metalness: 0.86, roughness: 0.2,
+  emissive: "#4a2f13", emissiveIntensity: 0.24
+});
+const guardMaterial = new THREE.MeshPhysicalMaterial({
+  color: "#c5dbe0", metalness: 0.02, roughness: 0.1,
+  transmission: 0.24, thickness: 0.12, transparent: true,
+  opacity: 0.28, side: THREE.DoubleSide, depthWrite: false
+});
 
-function makeRibbon(curve: THREE.Curve<THREE.Vector3>, width: number, segments = 420): THREE.Mesh {
+function makeChannelGeometry(segments = 620): THREE.BufferGeometry {
+  const section: Array<[number, number]> = [
+    [-3.72, 0.14], [-3.55, 0.09], [-3.40, 0.13],
+    [-3.26, 1.10], [-3.08, 1.23], [-2.92, 1.12], [-2.78, 0.30],
+    [2.78, 0.30], [2.92, 1.12], [3.08, 1.23],
+    [3.26, 1.10], [3.40, 0.13], [3.55, 0.09], [3.72, 0.14]
+  ];
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i <= segments; i += 1) {
+    const frame = frameAt(i / segments);
+    for (const [x, y] of section) {
+      const vertex = frame.point.clone()
+        .addScaledVector(frame.side, x)
+        .addScaledVector(frame.up, y);
+      positions.push(vertex.x, vertex.y, vertex.z);
+    }
+  }
+  const count = section.length;
+  for (let i = 0; i < segments; i += 1) {
+    for (let j = 0; j < count - 1; j += 1) {
+      const a = i * count + j;
+      const b = a + count;
+      indices.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function makeRibbon(curve: THREE.Curve<THREE.Vector3>, width: number, height = 0.34, segments = 520): THREE.BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
   for (let i = 0; i <= segments; i += 1) {
     const t = i / segments;
+    const frame = frameAt(t);
     const point = curve.getPointAt(t);
-    const tangent = curve.getTangentAt(t);
-    const side = sideVector(tangent);
-    const left = point.clone().addScaledVector(side, -width / 2);
-    const right = point.clone().addScaledVector(side, width / 2);
+    const left = point.clone().addScaledVector(frame.side, -width / 2).addScaledVector(frame.up, height);
+    const right = point.clone().addScaledVector(frame.side, width / 2).addScaledVector(frame.up, height);
     positions.push(left.x, left.y, left.z, right.x, right.y, right.z);
     if (i < segments) {
       const a = i * 2;
@@ -249,132 +351,362 @@ function makeRibbon(curve: THREE.Curve<THREE.Vector3>, width: number, segments =
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  return new THREE.Mesh(geometry, bedMaterial);
+  return geometry;
+}
+
+function makeGuardPanel(sign: number, segments = 460): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i <= segments; i += 1) {
+    const frame = frameAt(i / segments);
+    const rail = frame.point.clone().addScaledVector(frame.side, sign * 3.08);
+    const lower = rail.clone().addScaledVector(frame.up, 1.08);
+    const upper = rail.clone().addScaledVector(frame.up, 2.02);
+    positions.push(lower.x, lower.y, lower.z, upper.x, upper.y, upper.z);
+    if (i < segments) {
+      const a = i * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 const track = new THREE.Group();
+track.name = "CNC formed stainless-steel race channel";
 scene.add(track);
-track.add(makeRibbon(centerCurve, 7.35));
-const outerLeft = createOffsetCurve(-3.62);
-const outerRight = createOffsetCurve(3.62);
-track.add(new THREE.Mesh(new THREE.TubeGeometry(outerLeft, 480, 0.19, 12, false), edgeMaterial));
-track.add(new THREE.Mesh(new THREE.TubeGeometry(outerRight, 480, 0.19, 12, false), edgeMaterial));
-track.add(new THREE.Mesh(new THREE.TubeGeometry(createOffsetCurve(-3.35), 480, 0.07, 8, false), cyanEnergy));
-track.add(new THREE.Mesh(new THREE.TubeGeometry(createOffsetCurve(3.35), 480, 0.07, 8, false), pinkEnergy));
-track.add(new THREE.Mesh(new THREE.TubeGeometry(laneCurves[0], 520, 0.06, 8, false), cyanEnergy));
-track.add(new THREE.Mesh(new THREE.TubeGeometry(laneCurves[1], 520, 0.06, 8, false), pinkEnergy));
+const channel = new THREE.Mesh(makeChannelGeometry(), bedMaterial);
+channel.castShadow = true;
+channel.receiveShadow = true;
+track.add(channel);
+
+const deckOverlay = new THREE.Mesh(makeRibbon(centerCurve, 5.55, 0.325), deckMaterial);
+deckOverlay.receiveShadow = true;
+track.add(deckOverlay);
+
+for (const sign of [-1, 1]) {
+  const panel = new THREE.Mesh(makeGuardPanel(sign), guardMaterial);
+  panel.receiveShadow = true;
+  track.add(panel);
+
+  const cap = new THREE.Mesh(
+    new THREE.TubeGeometry(createOffsetCurve(sign * 3.08, 2.02), 560, 0.105, 12, false),
+    edgeMaterial
+  );
+  cap.castShadow = true;
+  cap.receiveShadow = true;
+  track.add(cap);
+
+  const lowerRail = new THREE.Mesh(
+    new THREE.TubeGeometry(createOffsetCurve(sign * 3.51, 0.16), 560, 0.12, 12, false),
+    edgeMaterial
+  );
+  lowerRail.castShadow = true;
+  lowerRail.receiveShadow = true;
+  track.add(lowerRail);
+}
+
+track.add(
+  new THREE.Mesh(new THREE.TubeGeometry(laneCurves[0], 540, 0.032, 8, false), cyanMaterial),
+  new THREE.Mesh(new THREE.TubeGeometry(laneCurves[1], 540, 0.032, 8, false), pinkMaterial)
+);
 
 function addDividerSegment(start: number, end: number): void {
   const points: THREE.Vector3[] = [];
-  for (let i = 0; i <= 48; i += 1) points.push(centerCurve.getPointAt(THREE.MathUtils.lerp(start, end, i / 48)));
+  for (let i = 0; i <= 56; i += 1) {
+    const frame = frameAt(THREE.MathUtils.lerp(start, end, i / 56));
+    points.push(frame.point.clone().addScaledVector(frame.up, 0.36));
+  }
   const curve = new THREE.CatmullRomCurve3(points, false, "centripetal", 0.3);
-  track.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 80, 0.095, 10, false), dividerMaterial));
+  const divider = new THREE.Mesh(new THREE.TubeGeometry(curve, 100, 0.12, 12, false), dividerMaterial);
+  divider.castShadow = true;
+  track.add(divider);
 }
 addDividerSegment(0.015, 0.17);
 addDividerSegment(0.385, 0.625);
 addDividerSegment(0.81, 0.925);
 
-// Structural ribs and illuminated gates make the course feel engineered at scale.
-for (let i = 0; i <= 17; i += 1) {
-  const t = 0.025 + i * 0.054;
-  const point = centerCurve.getPointAt(t);
-  const support = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.11, 0.2, 2.8, 8),
-    new THREE.MeshStandardMaterial({ color: "#26334d", metalness: 0.85, roughness: 0.34 })
-  );
-  support.position.set(point.x, point.y - 1.55, point.z);
-  support.rotation.z = Math.sin(t * TAU * 3) * 0.08;
-  track.add(support);
+const seamCount = 46;
+const seamMesh = new THREE.InstancedMesh(
+  new THREE.BoxGeometry(1, 0.025, 0.055), gasketMaterial, seamCount
+);
+const seamMatrix = new THREE.Matrix4();
+const seamQuaternion = new THREE.Quaternion();
+const seamPosition = new THREE.Vector3();
+const seamScale = new THREE.Vector3();
+const xAxis = new THREE.Vector3(1, 0, 0);
+for (let i = 0; i < seamCount; i += 1) {
+  const frame = frameAt(0.035 + i * 0.0202);
+  seamPosition.copy(frame.point).addScaledVector(frame.up, 0.345);
+  seamQuaternion.setFromUnitVectors(xAxis, frame.side);
+  seamScale.set(5.65, 1, 1);
+  seamMatrix.compose(seamPosition, seamQuaternion, seamScale);
+  seamMesh.setMatrixAt(i, seamMatrix);
+}
+seamMesh.instanceMatrix.needsUpdate = true;
+track.add(seamMesh);
 
-  if (i % 2 === 0 && t < 0.91) {
-    const gate = new THREE.Mesh(
-      new THREE.TorusGeometry(5.0, 0.075, 8, 64),
-      i % 4 === 0 ? cyanMaterial : goldMaterial
+const supportFrames = 29;
+const verticalPosts = new THREE.InstancedMesh(
+  new THREE.CylinderGeometry(0.105, 0.17, 1, 12), frameMaterial, supportFrames * 2
+);
+const transverseBeams = new THREE.InstancedMesh(
+  new THREE.BoxGeometry(1, 0.22, 0.34), frameMaterial, supportFrames
+);
+const crossBraces = new THREE.InstancedMesh(
+  new THREE.CylinderGeometry(0.055, 0.055, 1, 8), hardwareMaterial, supportFrames * 2
+);
+const footPlates = new THREE.InstancedMesh(
+  new THREE.BoxGeometry(1, 0.18, 1.0), frameMaterial, supportFrames * 2
+);
+const supportMatrix = new THREE.Matrix4();
+const supportQuaternion = new THREE.Quaternion();
+const supportScale = new THREE.Vector3();
+const supportPosition = new THREE.Vector3();
+const worldUp = new THREE.Vector3(0, 1, 0);
+
+function setMemberBetween(mesh: THREE.InstancedMesh, index: number, start: THREE.Vector3, end: THREE.Vector3): void {
+  const direction = end.clone().sub(start);
+  const midpoint = start.clone().add(end).multiplyScalar(0.5);
+  supportQuaternion.setFromUnitVectors(worldUp, direction.clone().normalize());
+  supportScale.set(1, direction.length(), 1);
+  supportMatrix.compose(midpoint, supportQuaternion, supportScale);
+  mesh.setMatrixAt(index, supportMatrix);
+}
+
+for (let i = 0; i < supportFrames; i += 1) {
+  const frame = frameAt(0.035 + i * 0.033);
+  const leftTop = frame.point.clone().addScaledVector(frame.side, -3.22).addScaledVector(frame.up, -0.26);
+  const rightTop = frame.point.clone().addScaledVector(frame.side, 3.22).addScaledVector(frame.up, -0.26);
+  const leftFoot = leftTop.clone();
+  const rightFoot = rightTop.clone();
+  leftFoot.y = -7.35;
+  rightFoot.y = -7.35;
+  setMemberBetween(verticalPosts, i * 2, leftFoot, leftTop);
+  setMemberBetween(verticalPosts, i * 2 + 1, rightFoot, rightTop);
+
+  supportQuaternion.setFromUnitVectors(xAxis, frame.side);
+  supportScale.set(7.05, 1, 1);
+  supportPosition.copy(frame.point).addScaledVector(frame.up, -0.42);
+  supportMatrix.compose(supportPosition, supportQuaternion, supportScale);
+  transverseBeams.setMatrixAt(i, supportMatrix);
+
+  const braceLeft = leftTop.clone().addScaledVector(frame.up, -3.0);
+  const braceRight = rightTop.clone().addScaledVector(frame.up, -3.0);
+  setMemberBetween(crossBraces, i * 2, braceLeft, rightTop);
+  setMemberBetween(crossBraces, i * 2 + 1, braceRight, leftTop);
+
+  const plateQuaternion = new THREE.Quaternion().setFromUnitVectors(xAxis, frame.side);
+  for (const [sideIndex, foot] of [[0, leftFoot], [1, rightFoot]] as const) {
+    const platePosition = foot.clone().add(new THREE.Vector3(0, -0.08, 0));
+    supportMatrix.compose(platePosition, plateQuaternion, new THREE.Vector3(1, 1, 1));
+    footPlates.setMatrixAt(i * 2 + sideIndex, supportMatrix);
+  }
+}
+for (const instance of [verticalPosts, transverseBeams, crossBraces, footPlates]) {
+  instance.instanceMatrix.needsUpdate = true;
+  instance.castShadow = true;
+  instance.receiveShadow = true;
+}
+track.add(verticalPosts, transverseBeams, crossBraces, footPlates);
+
+for (const sign of [-1, 1]) {
+  const stringer = new THREE.Mesh(
+    new THREE.TubeGeometry(createOffsetCurve(sign * 3.22, -0.48), 560, 0.16, 12, false),
+    frameMaterial
+  );
+  stringer.castShadow = true;
+  track.add(stringer);
+}
+
+const clampRows = 27;
+const clampMesh = new THREE.InstancedMesh(
+  new THREE.TorusGeometry(0.145, 0.038, 8, 16), hardwareMaterial, clampRows * 2
+);
+const boltMesh = new THREE.InstancedMesh(
+  new THREE.CylinderGeometry(0.065, 0.065, 0.045, 12), goldMaterial, clampRows * 2
+);
+for (let i = 0; i < clampRows; i += 1) {
+  const frame = frameAt(0.035 + i * 0.0346);
+  for (let sideIndex = 0; sideIndex < 2; sideIndex += 1) {
+    const sign = sideIndex === 0 ? -1 : 1;
+    const index = i * 2 + sideIndex;
+    const clampPosition = frame.point.clone()
+      .addScaledVector(frame.side, sign * 3.08)
+      .addScaledVector(frame.up, 1.86);
+    const tangentQuaternion = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 0, 1), frame.tangent
     );
-    gate.position.copy(point);
-    gate.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), centerCurve.getTangentAt(t).normalize());
-    track.add(gate);
+    const matrix = new THREE.Matrix4().compose(
+      clampPosition, tangentQuaternion, new THREE.Vector3(1, 1, 1)
+    );
+    clampMesh.setMatrixAt(index, matrix);
+
+    const boltPosition = frame.point.clone()
+      .addScaledVector(frame.side, sign * 3.48)
+      .addScaledVector(frame.up, 0.19);
+    const boltQuaternion = new THREE.Quaternion().setFromUnitVectors(worldUp, frame.up);
+    matrix.compose(boltPosition, boltQuaternion, new THREE.Vector3(1, 1, 1));
+    boltMesh.setMatrixAt(index, matrix);
+  }
+}
+clampMesh.instanceMatrix.needsUpdate = true;
+boltMesh.instanceMatrix.needsUpdate = true;
+track.add(clampMesh, boltMesh);
+
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(260, 330),
+  new THREE.MeshStandardMaterial({ color: "#10171d", metalness: 0.22, roughness: 0.9 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.position.set(0, -7.68, -103);
+floor.receiveShadow = true;
+scene.add(floor);
+
+const hallColumnMaterial = new THREE.MeshStandardMaterial({
+  color: "#283640", metalness: 0.78, roughness: 0.46
+});
+const hallLightMaterial = new THREE.MeshStandardMaterial({
+  color: "#b5e2e7", emissive: "#438c9a", emissiveIntensity: 0.7,
+  metalness: 0.25, roughness: 0.35
+});
+for (let i = 0; i < 8; i += 1) {
+  const z = 8 - i * 30;
+  for (const x of [-18, 18]) {
+    const column = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.46, 0.62, 31, 16),
+      hallColumnMaterial
+    );
+    column.position.set(x, 7.2, z);
+    column.castShadow = true;
+    column.receiveShadow = true;
+    scene.add(column);
+
+    const lightStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.055, 19, 0.07),
+      hallLightMaterial
+    );
+    lightStrip.position.set(x < 0 ? x + 0.47 : x - 0.47, 7.5, z);
+    scene.add(lightStrip);
   }
 }
 
-// A short sequence of translucent-looking metallic fins catches the moving light.
-for (let i = 0; i < 30; i += 1) {
-  const t = 0.04 + i * 0.029;
-  const point = centerCurve.getPointAt(t);
-  const tangent = centerCurve.getTangentAt(t);
-  const fin = new THREE.Mesh(
-    new THREE.BoxGeometry(0.12, 1.25, 0.42),
-    i % 2 === 0 ? cyanMaterial : pinkMaterial
+function addPortal(progress: number, label: string): void {
+  const frame = frameAt(progress);
+  const portal = new THREE.Group();
+  portal.position.copy(frame.point);
+  portal.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), frame.tangent);
+  const pillarGeometry = new THREE.BoxGeometry(0.28, 3.55, 0.36);
+  const crossbarGeometry = new THREE.BoxGeometry(9.5, 0.28, 0.42);
+  const left = new THREE.Mesh(pillarGeometry, frameMaterial);
+  const right = new THREE.Mesh(pillarGeometry, frameMaterial);
+  const top = new THREE.Mesh(crossbarGeometry, frameMaterial);
+  left.position.set(-4.48, 1.45, 0);
+  right.position.set(4.48, 1.45, 0);
+  top.position.set(0, 3.2, 0);
+  for (const part of [left, right, top]) {
+    part.castShadow = true;
+    part.receiveShadow = true;
+    portal.add(part);
+  }
+  const signal = new THREE.Mesh(
+    new THREE.BoxGeometry(1.05, 0.1, 0.12),
+    label === "START" ? goldMaterial : hardwareMaterial
   );
-  fin.position.copy(point).add(new THREE.Vector3(0, 0.92, 0));
-  fin.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tangent);
-  track.add(fin);
+  signal.position.set(0, 3.43, 0.25);
+  portal.add(signal);
+  const leftBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), cyanMaterial);
+  const rightBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), pinkMaterial);
+  leftBeacon.position.set(-4.48, 2.7, 0.23);
+  rightBeacon.position.set(4.48, 2.7, 0.23);
+  portal.add(leftBeacon, rightBeacon);
+  track.add(portal);
 }
+addPortal(0.035, "START");
+addPortal(0.44, "SPLIT");
+addPortal(0.73, "MERGE");
+addPortal(0.955, "FINAL");
 
-// Finish funnel: a dark throat, illuminated rim and converging lane markings.
 const finishPoint = centerCurve.getPointAt(1);
-const holeBase = new THREE.Mesh(
-  new THREE.CylinderGeometry(1.55, 1.12, 0.38, 64),
-  new THREE.MeshStandardMaterial({ color: "#02040a", metalness: 0.15, roughness: 0.96 })
+const funnelMaterial = new THREE.MeshPhysicalMaterial({
+  color: "#35424b", metalness: 0.82, roughness: 0.28, clearcoat: 0.45,
+  side: THREE.DoubleSide
+});
+const finishFunnel = new THREE.Mesh(
+  new THREE.CylinderGeometry(1.62, 0.46, 1.42, 72, 1, true),
+  funnelMaterial
 );
-holeBase.position.set(finishPoint.x, finishPoint.y - 0.16, finishPoint.z);
+finishFunnel.position.set(finishPoint.x, finishPoint.y - 0.55, finishPoint.z);
+finishFunnel.castShadow = true;
+track.add(finishFunnel);
+
+const holeBase = new THREE.Mesh(
+  new THREE.CircleGeometry(0.48, 64),
+  new THREE.MeshStandardMaterial({ color: "#020508", metalness: 0.05, roughness: 1, side: THREE.DoubleSide })
+);
+holeBase.rotation.x = -Math.PI / 2;
+holeBase.position.set(finishPoint.x, finishPoint.y - 1.24, finishPoint.z);
 track.add(holeBase);
-const holeRim = new THREE.Mesh(new THREE.TorusGeometry(1.62, 0.22, 18, 80), goldMaterial);
+
+const holeRim = new THREE.Mesh(new THREE.TorusGeometry(1.62, 0.16, 18, 96), goldMaterial);
 holeRim.rotation.x = Math.PI / 2;
-holeRim.position.set(finishPoint.x, finishPoint.y + 0.12, finishPoint.z);
+holeRim.position.set(finishPoint.x, finishPoint.y + 0.17, finishPoint.z);
+holeRim.castShadow = true;
 track.add(holeRim);
-const holeGlow = new THREE.PointLight("#ffbd66", 18, 10, 2);
+
+const innerRim = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.045, 10, 80), edgeMaterial);
+innerRim.rotation.x = Math.PI / 2;
+innerRim.position.set(finishPoint.x, finishPoint.y + 0.16, finishPoint.z);
+track.add(innerRim);
+
+const holeGlow = new THREE.PointLight("#d6a66e", 16, 10, 2);
 holeGlow.position.set(finishPoint.x, finishPoint.y + 1.4, finishPoint.z);
 scene.add(holeGlow);
 
-// Floating stars and distant architectural beacons create depth without image assets.
-const starPositions = new Float32Array(900 * 3);
-let starSeed = 92741;
-function seededRandom(): number {
-  starSeed = (starSeed * 1664525 + 1013904223) >>> 0;
-  return starSeed / 4294967296;
-}
-for (let i = 0; i < 900; i += 1) {
-  starPositions[i * 3] = (seededRandom() - 0.5) * 100;
-  starPositions[i * 3 + 1] = (seededRandom() - 0.5) * 75 + 7;
-  starPositions[i * 3 + 2] = 12 - seededRandom() * 235;
-}
-const starGeometry = new THREE.BufferGeometry();
-starGeometry.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
-scene.add(new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: "#9abaff", size: 0.11, sizeAttenuation: true, transparent: true, opacity: 0.7 })));
-
-for (let i = 0; i < 24; i += 1) {
-  const t = 0.06 + i * 0.037;
-  const point = centerCurve.getPointAt(t);
-  const beacon = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.45 + (i % 3) * 0.12, 0),
-    i % 2 === 0 ? cyanMaterial : pinkMaterial
-  );
-  beacon.position.set(point.x + (i % 2 === 0 ? -7.5 : 7.5), point.y + 2.8, point.z);
-  scene.add(beacon);
-}
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMappingExposure = 1.02;
+stage.dataset.trackQuality = "cinematic-industrial-v2";
 
 type Marble = { group: THREE.Group; sphere: THREE.Mesh; curve: THREE.CatmullRomCurve3; previousProgress: number; color: "CYAN" | "MAGENTA"; };
 function createMarble(color: "CYAN" | "MAGENTA"): Marble {
   const group = new THREE.Group();
-  const primary = color === "CYAN" ? "#43e6ff" : "#ff579c";
+  const primary = color === "CYAN" ? "#45cbdc" : "#e85b83";
   const material = new THREE.MeshPhysicalMaterial({
-    color: primary, metalness: 0.22, roughness: 0.13, clearcoat: 1, clearcoatRoughness: 0.06,
-    emissive: color === "CYAN" ? "#063c52" : "#4b0d2b", emissiveIntensity: 0.55
+    color: primary, metalness: 0.28, roughness: 0.075,
+    clearcoat: 1, clearcoatRoughness: 0.025,
+    iridescence: 0.16, iridescenceIOR: 1.32,
+    envMapIntensity: 1.45,
+    emissive: color === "CYAN" ? "#031b20" : "#250711",
+    emissiveIntensity: 0.18
   });
-  const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.72, 48, 32), material);
+  const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.72, 72, 56), material);
+  sphere.castShadow = true;
+  sphere.receiveShadow = true;
   group.add(sphere);
-  const band = new THREE.Mesh(
-    new THREE.TorusGeometry(0.724, 0.055, 10, 64),
+
+  const identificationBand = new THREE.Mesh(
+    new THREE.TorusGeometry(0.724, 0.026, 10, 96),
     color === "CYAN" ? cyanMaterial : pinkMaterial
   );
-  band.rotation.x = Math.PI / 2.4;
-  group.add(band);
+  identificationBand.rotation.x = Math.PI / 2.4;
+  group.add(identificationBand);
+
+  const secondaryBand = new THREE.Mesh(
+    new THREE.TorusGeometry(0.724, 0.012, 8, 96),
+    hardwareMaterial
+  );
+  secondaryBand.rotation.x = -Math.PI / 2.4;
+  group.add(secondaryBand);
+
   const highlight = new THREE.Mesh(
-    new THREE.SphereGeometry(0.16, 16, 12),
+    new THREE.SphereGeometry(0.11, 20, 16),
     new THREE.MeshBasicMaterial({ color: "#ffffff" })
   );
-  highlight.position.set(-0.24, 0.31, 0.48);
+  highlight.position.set(-0.26, 0.33, 0.47);
   group.add(highlight);
   scene.add(group);
   return { group, sphere, curve: color === "CYAN" ? laneCurves[0] : laneCurves[1], previousProgress: 0, color };
