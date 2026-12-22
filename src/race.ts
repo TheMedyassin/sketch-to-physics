@@ -236,25 +236,26 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   const loopCentreY = 36.5;
   const loopCentreZ = -25;
   const loopStartAngle = Math.PI * 1.5;
-  const loopShapePower = 0.8;
-  const signedPower = (value: number) => Math.sign(value) * Math.pow(Math.abs(value), loopShapePower);
-  // A rounded-square/superellipse loop has a nearly flat-curvature tangent at
-  // the entry and exit. This blends the straight chute into the loop instead
-  // of hitting a sudden 1/R curvature step at the tangent point.
+  const loopExitDrift = 3.5;
+  // Keep a true circular vertical loop, but let it drift laterally by 3.5 m
+  // over the full revolution. This makes the loop exit physically distinct
+  // from its entry, preventing overlapping channel/roof colliders at the
+  // tangent junction while preserving a continuous 360-degree loop.
   appendParametric(points, 240, (t) => {
     const angle = loopStartAngle + Math.PI * 2 * t;
+    const lateralDrift = loopExitDrift * (t * t * (3 - 2 * t));
     return vector(
-      0,
-      loopCentreY - loopRadius * signedPower(Math.cos(angle)),
-      loopCentreZ - loopRadius * signedPower(Math.sin(angle))
+      lateralDrift,
+      loopCentreY - loopRadius * Math.cos(angle),
+      loopCentreZ - loopRadius * Math.sin(angle)
     );
   });
 
-  // The loop returns to its tangent-side entry. Drop below the loop, move
-  // outside its radius, then route underneath it toward the descending helix.
+  // Exit the loop at its laterally offset tangent and continue downward before
+  // routing underneath the loop toward the descending helix.
   appendSpline(points, [
-    [0, 36.5, -18.5], [0, 33.5, -18.5], [0, 29, -18.5],
-    [0, 26, -13], [-3, 24.8, -6], [-7, 24, -12],
+    [3.5, 36.5, -18.5], [3.5, 33.5, -18.5], [3.5, 29, -18.5],
+    [3.5, 26, -13], [1, 24.8, -6], [-5, 24, -12],
     [-8, 24.5, -25], [-8, 25, -42], [-8, 25, -58]
   ], 160);
 
@@ -616,7 +617,7 @@ const loopBrace = new THREE.Mesh(
   darkSteel
 );
 loopBrace.rotation.y = Math.PI / 2;
-loopBrace.position.set(0, 36.5, -25);
+loopBrace.position.set(1.75, 36.5, -25);
 loopBrace.castShadow = true;
 scene.add(loopBrace);
 
