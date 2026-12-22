@@ -269,40 +269,42 @@ function appendSpiralFunnel(
 function buildRaceRoute(): THREE.CatmullRomCurve3 {
   const points: THREE.Vector3[] = [];
 
-  // A steep launch and an S-shaped banked approach to the first loop.
+  // Continuous downhill launch: every bend sheds elevation so the
+  // marbles reach the first inversion with enough real kinetic energy.
   appendSpline(points, [
-    [0, 42, 42], [0, 38, 32], [-4, 30, 19], [-7, 25, 8],
-    [-5, 21, -1], [2, 19, -10], [7, 22, -18], [7, 22, -26]
-  ], 100);
+    [0, 52, 44], [0, 46, 34], [-4, 39, 22], [-8, 32, 9],
+    [-8, 26, -4], [-4, 21, -16], [3, 18, -26],
+    [7, 16, -34], [7, 16, -38]
+  ], 120);
 
-  // A full vertical loop, not a painted-on curve.
-  appendVerticalLoop(points, 7, 16, -26, 6, 180);
+  // A full vertical loop entered at its crown after the long launch descent.
+  appendVerticalLoop(points, 7, 10, -38, 6, 200);
 
-  // The long transition keeps the course progressing down through the hall.
+  // Keep the exit tangent aligned with the approach and feed the helix.
   appendSpline(points, [
-    [7, 22, -26], [7, 22, -32], [7, 22, -40]
-  ], 45);
+    [7, 16, -38], [7, 16, -44], [7, 16, -50]
+  ], 50);
 
-  // Two full turns around the central tower, dropping a full storey each turn.
-  appendHelix(points, -1, -40, 8, 22, 2.0, 14.5, 260);
+  // Two full turns around the central tower, losing 14.5 vertical metres.
+  appendHelix(points, -1, -50, 8, 16, 2.0, 14.5, 280);
 
-  // Four long, stacked switchbacks with visible elevation changes.
+  // Four long stacked switchbacks continue the downhill energy profile.
   appendSpline(points, [
-    [7, 7.5, -40], [12, 7, -52], [12, 5, -64],
-    [-12, 4, -76], [-12, 3, -88],
-    [10, 2, -100], [10, 1, -112], [10, 0, -128],
-    [10, -1, -140]
-  ], 170);
+    [7, 1.5, -50], [13, 1.1, -62], [13, -1, -74],
+    [-13, -2, -86], [-13, -3, -98],
+    [11, -4, -110], [11, -5, -124], [11, -6, -136],
+    [11, -7, -148]
+  ], 190);
 
-  // A second vertical loop sits lower in the structure.
-  appendVerticalLoop(points, 10, -5.5, -140, 4.5, 150);
+  // The second loop is also entered at its crown on a descending approach.
+  appendVerticalLoop(points, 11, -11.5, -148, 4.5, 170);
 
   appendSpline(points, [
-    [10, -1, -140], [14, -3, -150], [13, -5, -165]
-  ], 55);
+    [11, -7, -148], [14, -9, -158], [13, -11, -170]
+  ], 65);
 
   // Three descending funnel revolutions narrow to a drain at the centre.
-  appendSpiralFunnel(points, 0, -5, -165, 13, 0.9, 3, -9, 300);
+  appendSpiralFunnel(points, 0, -11, -170, 13, 0.42, 3, -9, 340);
 
   return new THREE.CatmullRomCurve3(points, false, "centripetal", 0.36);
 }
@@ -433,7 +435,7 @@ function placeCylinderBetween(
   mesh.setMatrixAt(index, dummy.matrix);
 }
 
-const supportFloorY = -25.2;
+const supportFloorY = -29.5;
 for (let i = 0; i < hoopCount; i += 1) {
   const t = 0.012 + (0.976 * i) / (hoopCount - 1);
   const point = route.getPointAt(t);
@@ -592,7 +594,7 @@ scene.add(gateFrames, gateSignals);
 
 // The broad, machined funnel is the visual payoff at the end of the spiral.
 const funnel = new THREE.Mesh(
-  new THREE.CylinderGeometry(15.0, 1.35, 8.7, 96, 1, true),
+  new THREE.CylinderGeometry(15.0, 1.2, 8.7, 96, 1, true),
   new THREE.MeshPhysicalMaterial({
     color: "#89979a",
     metalness: 0.9,
@@ -601,7 +603,7 @@ const funnel = new THREE.Mesh(
     side: THREE.DoubleSide
   })
 );
-funnel.position.set(0, -10, -165);
+funnel.position.set(0, -16, -170);
 funnel.castShadow = false;
 scene.add(funnel);
 
@@ -610,7 +612,7 @@ const funnelRim = new THREE.Mesh(
   warmSteel
 );
 funnelRim.rotation.x = Math.PI / 2;
-funnelRim.position.set(0, -5.65, -165);
+funnelRim.position.set(0, -11.65, -170);
 scene.add(funnelRim);
 
 const drainRim = new THREE.Mesh(
@@ -618,7 +620,7 @@ const drainRim = new THREE.Mesh(
   railMaterial
 );
 drainRim.rotation.x = Math.PI / 2;
-drainRim.position.set(0, -14.15, -165);
+drainRim.position.set(0, -20.2, -170);
 scene.add(drainRim);
 
 const drain = new THREE.Mesh(
@@ -626,7 +628,7 @@ const drain = new THREE.Mesh(
   new THREE.MeshStandardMaterial({ color: "#020609", metalness: 0.1, roughness: 0.96, side: THREE.DoubleSide })
 );
 drain.rotation.x = -Math.PI / 2;
-drain.position.set(0, -14.19, -165);
+drain.position.set(0, -20.24, -170);
 scene.add(drain);
 
 function createMarbleVisual(color: MarbleColor): THREE.Group {
@@ -875,10 +877,12 @@ function updateRace(now: number, delta: number): void {
     }
     lastRaceElapsed += delta * timeScale;
     updateMarblesAndCamera(delta);
-    if (lastRaceElapsed > 95 && !raceFinished) {
-      const progressA = marbles[0]?.progress ?? 0;
-      const progressB = marbles[1]?.progress ?? 0;
-      finishRace(progressA >= progressB ? 0 : 1);
+    if (lastRaceElapsed > 120 && !raceFinished) {
+      // Never invent a winner when both bodies are stalled. Expose the
+      // condition for diagnostics and allow Race Again to reset the scene.
+      stage.dataset.raceState = "stalled";
+      phaseLabel.textContent = "RACE STALLED";
+      recordStatus.textContent = "The marbles did not reach the finish. Restart the race.";
     }
   } else if (raceFinished && raceWinner !== null) {
     const winner = marbles[raceWinner]!;
