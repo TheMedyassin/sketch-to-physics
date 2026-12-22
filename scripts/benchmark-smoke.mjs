@@ -956,8 +956,8 @@ try {
   }
   const raceCanvas = page.locator("#race-stage canvas");
   const raceDimensions = await raceCanvas.evaluate((canvas) => ({ width: canvas.width, height: canvas.height }));
-  if (raceDimensions.width !== 720 || raceDimensions.height !== 1280) {
-    throw new Error(`Reel canvas must be 720×1280. Received: ${JSON.stringify(raceDimensions)}`);
+  if (raceDimensions.width !== 540 || raceDimensions.height !== 960) {
+    throw new Error(`Preview canvas must use the responsive 540×960 profile. Received: ${JSON.stringify(raceDimensions)}`);
   }
 
   const initialRaceProbe = await page.evaluate(() => window.__MARBLE_RACE_TEST__?.getState() ?? null);
@@ -965,7 +965,11 @@ try {
     || initialRaceProbe.trackVersion !== "grand-prix-physics-v1"
     || initialRaceProbe.trackLength < 300
     || initialRaceProbe.collisionTriangles < 10000
-    || initialRaceProbe.marbles.length !== 2) {
+    || initialRaceProbe.marbles.length !== 2
+    || initialRaceProbe.previewWidth !== 540
+    || initialRaceProbe.previewHeight !== 960
+    || initialRaceProbe.captureWidth !== 720
+    || initialRaceProbe.captureHeight !== 1280) {
     throw new Error(`The new course/physics world did not initialise as expected: ${JSON.stringify(initialRaceProbe)}`);
   }
   if (initialRaceProbe.recordingCompositeFrames !== 0) {
@@ -1007,15 +1011,25 @@ try {
   if (!activeRecordingProbe || activeRecordingProbe.recordingCompositeFrames < 2) {
     throw new Error("The 9:16 recording compositor did not capture active race frames.");
   }
-  await page.waitForFunction(
-    () => document.querySelector("#race-stage")?.dataset.raceState === "finished"
-      && document.querySelector("#race-finish")?.hidden === false,
-    null,
-    { timeout: 30000 }
-  );
+  try {
+    await page.waitForFunction(
+      () => document.querySelector("#race-stage")?.dataset.raceState === "finished"
+        && document.querySelector("#race-finish")?.hidden === false,
+      null,
+      { timeout: 30000 }
+    );
+  } catch (error) {
+    const raceDiagnostics = await page.evaluate(() => window.__MARBLE_RACE_TEST__?.getState() ?? null);
+    throw new Error(`The physical marble race did not reach its finish. Diagnostics: ${JSON.stringify(raceDiagnostics)}. Original error: ${String(error)}`);
+  }
   const raceWinner = await page.locator("#race-winner").textContent();
   if (raceWinner !== "CYAN" && raceWinner !== "MAGENTA") {
     throw new Error(`The race did not reveal a valid winner after the finish: ${raceWinner}`);
+  }
+  const finishedRaceProbe = await page.evaluate(() => window.__MARBLE_RACE_TEST__?.getState() ?? null);
+  const winningMarble = finishedRaceProbe?.marbles.find((marble) => marble.color === raceWinner);
+  if (!winningMarble || winningMarble.progress < 0.985) {
+    throw new Error(`The revealed winner did not physically reach the final section: ${JSON.stringify(finishedRaceProbe)}`);
   }
   const [raceDownload] = await Promise.all([
     page.waitForEvent("download", { timeout: 10000 }),
