@@ -24,7 +24,7 @@ const HEIGHT = 1280;
 const FPS = 30;
 const TEST_MODE = new URLSearchParams(window.location.search).get("test") === "1";
 const FIXED_STEP = 1 / 120;
-const MAX_SUBSTEPS = 12;
+const MAX_SUBSTEPS = TEST_MODE ? 72 : 12;
 const TEST_TIME_SCALE = 8;
 const MARBLE_RADIUS = 0.36;
 const TRACK_SEGMENTS = 1080;
@@ -363,7 +363,10 @@ function buildChannel(curve: THREE.CatmullRomCurve3): ChannelBuild {
     const point = curve.getPointAt(t);
     const normal = frames.ups[i]!;
     const side = frames.sides[i]!;
-    samples.push(point.clone().addScaledVector(normal, 0.12 + MARBLE_RADIUS + 0.045));
+    // The channel floor is at -0.08 in this profile. Put the sphere centre
+    // exactly one radius above that real rolling surface, not above the
+    // channel centreline (which leaves the marble visibly floating).
+    samples.push(point.clone().addScaledVector(normal, -0.08 + MARBLE_RADIUS + 0.002));
     for (const [sideOffset, normalOffset] of profile) {
       const vertex = point.clone()
         .addScaledVector(side, sideOffset)
@@ -430,11 +433,6 @@ laneCurves.forEach((curve, laneIndex) => {
     accent.castShadow = true;
     trackGroup.add(accent);
   }
-  const centreRail = new THREE.Mesh(
-    new THREE.TubeGeometry(makeEdgeCurve(curve, 0), 840, 0.026, 8, false),
-    edgeSteel
-  );
-  trackGroup.add(centreRail);
 });
 
 function makeFunnelGeometry(): THREE.BufferGeometry {
@@ -894,7 +892,10 @@ function updateProgress(): number[] {
 
 function updateRace(now: number, delta: number): void {
   if (raceRunning && !raceFinished && physicsWorld) {
-    const scaledDelta = Math.min(0.12, delta * (TEST_MODE ? TEST_TIME_SCALE : 1));
+    // CI runs Chromium with SwiftShader, so render FPS can be low. Preserve
+    // the accelerated test clock by allowing enough fixed physics substeps;
+    // production remains capped at 12 steps per rendered frame.
+    const scaledDelta = Math.min(TEST_MODE ? 0.6 : 0.12, delta * (TEST_MODE ? TEST_TIME_SCALE : 1));
     physicsAccumulator += scaledDelta;
     let substeps = 0;
     while (physicsAccumulator >= FIXED_STEP && substeps < MAX_SUBSTEPS) {
