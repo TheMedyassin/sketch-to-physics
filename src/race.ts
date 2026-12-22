@@ -31,6 +31,80 @@ renderer.domElement.className = "race-canvas";
 renderer.domElement.setAttribute("aria-label", "Portrait 3D marble race camera");
 stage.prepend(renderer.domElement);
 
+const recordingCanvas = document.createElement("canvas");
+recordingCanvas.width = OUTPUT_WIDTH;
+recordingCanvas.height = OUTPUT_HEIGHT;
+const recordingContext = recordingCanvas.getContext("2d");
+if (!recordingContext) throw new Error("The Reel recording compositor could not be created.");
+
+function drawRecordingComposite(): void {
+  const ctx = recordingContext!;
+  ctx.drawImage(renderer.domElement, 0, 0, OUTPUT_WIDTH, OUTPUT_HEIGHT);
+
+  // Reproduce the viewport HUD in the recording so the exported Reel matches
+  // the complete visible race composition, not just the underlying WebGL layer.
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.75)";
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = "#f4f7ff";
+  ctx.font = "800 25px Manrope, sans-serif";
+  ctx.fillText("MGP", 34, 52);
+  ctx.fillStyle = "#64e7ff";
+  ctx.font = "800 18px Manrope, sans-serif";
+  ctx.fillText("01", 91, 52);
+  ctx.fillStyle = "rgba(255,255,255,0.22)";
+  ctx.fillRect(145, 37, 385, 5);
+  const progress = Math.max(0, Math.min(1, Number.parseFloat(progressFill!.style.width) / 100 || 0));
+  const gradient = ctx.createLinearGradient(145, 0, 530, 0);
+  gradient.addColorStop(0, "#45e7ff");
+  gradient.addColorStop(1, "#ff65a4");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(145, 37, 385 * progress, 5);
+  ctx.fillStyle = "#dce8ff";
+  ctx.font = "800 14px 'DM Sans', sans-serif";
+  ctx.textAlign = "right";
+  ctx.fillText(phaseLabel!.textContent ?? "", 686, 52);
+
+  if (countdown!.classList.contains("is-visible")) {
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "800 170px Manrope, sans-serif";
+    ctx.shadowColor = "#55dfff";
+    ctx.shadowBlur = 45;
+    ctx.fillStyle = "rgba(255,255,255,0.96)";
+    ctx.fillText(countdown!.textContent ?? "", OUTPUT_WIDTH / 2, OUTPUT_HEIGHT / 2);
+  }
+
+  if (!finishPanel!.hidden) {
+    ctx.shadowBlur = 30;
+    ctx.fillStyle = "rgba(8,17,38,0.9)";
+    ctx.fillRect(72, 535, 576, 190);
+    ctx.strokeStyle = "rgba(255,255,255,0.55)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(72, 535, 576, 190);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "#9fb0d1";
+    ctx.font = "800 17px 'DM Sans', sans-serif";
+    ctx.fillText("THE WINNER", 360, 582);
+    ctx.fillStyle = raceWinner === 0 ? "#53e9ff" : "#ff6ca8";
+    ctx.font = "800 58px Manrope, sans-serif";
+    ctx.fillText(raceWinner === 0 ? "CYAN" : "MAGENTA", 360, 652);
+    ctx.fillStyle = "#dce8ff";
+    ctx.font = "800 13px 'DM Sans', sans-serif";
+    ctx.fillText("UNTIL THE VERY LAST DROP.", 360, 689);
+  }
+
+  ctx.shadowBlur = 10;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = "rgba(231,240,255,0.76)";
+  ctx.font = "800 13px 'DM Sans', sans-serif";
+  ctx.fillText("DRAWN TO MOTION  ·  MARBLE GRAND PRIX", OUTPUT_WIDTH / 2, 1250);
+  ctx.restore();
+}
+
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#070b18");
 scene.fog = new THREE.FogExp2("#070b18", 0.0065);
@@ -469,6 +543,7 @@ function animate(now: number): void {
     camera.lookAt(finishPoint);
   }
   renderer.render(scene, camera);
+  drawRecordingComposite();
 }
 startRace();
 animationFrame = window.requestAnimationFrame(animate);
@@ -490,7 +565,7 @@ recordButton.addEventListener("click", () => {
     return;
   }
   try {
-    recordingStream = renderer.domElement.captureStream(RECORD_FPS);
+    recordingStream = recordingCanvas.captureStream(RECORD_FPS);
     const mimeType = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]
       .find((type) => MediaRecorder.isTypeSupported(type));
     if (!mimeType) {
