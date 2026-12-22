@@ -878,7 +878,6 @@ function loadExperiment(): void {
 
   recordHistory(previousScene);
   activeExperimentId = saved.id;
-  activeExperimentName = saved.name;
   experimentTitle.textContent = saved.name;
   experimentNameInput.value = saved.name;
   setExperimentStatus(`Loaded “${saved.name}”. You can undo this load with Undo or Ctrl+Z.`);
