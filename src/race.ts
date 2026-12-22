@@ -34,7 +34,10 @@ const renderer = new THREE.WebGLRenderer({
   antialias: true,
   alpha: false,
   powerPreference: "high-performance",
-  stencil: false
+  stencil: false,
+  // Preserve only the QA canvas so automated visual review can export pixels
+  // directly without waiting for a moving WebGL element to stabilise.
+  preserveDrawingBuffer: TEST_MODE
 });
 renderer.setPixelRatio(1);
 renderer.setSize(WIDTH, HEIGHT, false);
