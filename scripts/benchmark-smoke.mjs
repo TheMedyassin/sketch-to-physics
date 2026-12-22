@@ -1012,7 +1012,9 @@ try {
     const failedRaceDiagnostics = await page.evaluate(() => ({
       stage: { ...document.querySelector("#race-stage")?.dataset },
       stats: window.__MARBLE_RACE_TEST__?.getStats?.(),
-      marbles: window.__MARBLE_RACE_TEST__?.getMarbles?.()
+      marbles: window.__MARBLE_RACE_TEST__?.getMarbles?.(),
+      trace: window.__MARBLE_RACE_TEST__?.getTrace?.(),
+      browserErrors: pageErrors
     })).catch(() => null);
     console.error(`[smoke] Marble Grand Prix completion diagnostics: ${JSON.stringify(failedRaceDiagnostics)}`);
     await saveRaceCanvas("marble-grand-prix-failed.png").catch(() => undefined);
