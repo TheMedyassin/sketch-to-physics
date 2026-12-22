@@ -318,11 +318,11 @@ const startPoint = route.getPointAt(0.006);
 const startTangent = route.getTangentAt(0.006).normalize();
 
 const PIPE_SEGMENTS = 1200;
-const PIPE_RADIAL_SEGMENTS = 16;
+const PIPE_RADIAL_SEGMENTS = 32;
 const renderTubeGeometry = new THREE.TubeGeometry(route, PIPE_SEGMENTS, PIPE_RADIUS, PIPE_RADIAL_SEGMENTS, false);
 renderTubeGeometry.computeVertexNormals();
 
-const collisionTubeGeometry = new THREE.TubeGeometry(route, 700, PIPE_RADIUS, 10, false);
+const collisionTubeGeometry = new THREE.TubeGeometry(route, 700, PIPE_RADIUS, 32, false);
 const collisionPositions = new Float32Array(collisionTubeGeometry.attributes.position.array);
 const collisionIndices = collisionTubeGeometry.index!.array as Uint16Array | Uint32Array;
 
