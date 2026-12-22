@@ -900,7 +900,10 @@ function resetRace(): void {
 
   // Leave a deterministic inspection window after Rapier and the full track
   // have initialised; CI can verify both marbles before the launch releases.
-  const releaseDelay = TEST_MODE ? 4500 : 2300;
+  // Keep the inspection state available long enough for slower software-
+  // rendered CI browsers to capture the spawn diagnostics and QA frame.
+  // This is test-only; production countdown remains 2.3 seconds.
+  const releaseDelay = TEST_MODE ? 10000 : 2300;
   if (TEST_MODE) {
     countdown.classList.add("is-visible");
     countdownTimers.push(window.setTimeout(() => countdown.classList.remove("is-visible"), 230));
