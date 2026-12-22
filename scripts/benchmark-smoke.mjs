@@ -1009,13 +1009,17 @@ try {
       { timeout: 35000, polling: 100 }
     );
   } catch (error) {
-    const failedRaceDiagnostics = await page.evaluate(() => ({
+    const failedRaceSnapshot = await page.evaluate(() => ({
       stage: { ...document.querySelector("#race-stage")?.dataset },
       stats: window.__MARBLE_RACE_TEST__?.getStats?.(),
       marbles: window.__MARBLE_RACE_TEST__?.getMarbles?.(),
-      trace: window.__MARBLE_RACE_TEST__?.getTrace?.(),
-      browserErrors: pageErrors
-    })).catch(() => null);
+      trace: window.__MARBLE_RACE_TEST__?.getTrace?.()
+    })).catch((evaluationError) => ({ evaluationError: String(evaluationError) }));
+    const failedRaceDiagnostics = {
+      ...failedRaceSnapshot,
+      browserErrors: pageErrors.slice(-40),
+      recentBrowserMessages: browserMessages.slice(-40)
+    };
     console.error(`[smoke] Marble Grand Prix completion diagnostics: ${JSON.stringify(failedRaceDiagnostics)}`);
     await saveRaceCanvas("marble-grand-prix-failed.png").catch(() => undefined);
     throw new Error(`Physical marble race did not reach the finish. Diagnostics: ${JSON.stringify(failedRaceDiagnostics)}. Original error: ${String(error)}`);
