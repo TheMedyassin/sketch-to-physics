@@ -1014,7 +1014,7 @@ if (!WebGL.isWebGL2Available()) {
       getHistoryState(): { undo: number; redo: number };
       getBodies(): Array<{
         type: ObjectType;
-        motionType: BodyMotionType;
+        motionType: "static" | "dynamic" | "kinematic";
         position: [number, number, number];
         quaternion: [number, number, number, number];
         scale: [number, number, number];
