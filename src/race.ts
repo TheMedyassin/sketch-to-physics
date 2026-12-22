@@ -30,7 +30,6 @@ const MARBLE_RADIUS = 0.36;
 const TRACK_SEGMENTS = TEST_MODE ? 720 : 1080;
 // The detailed channel and glass canopy remain smooth visual meshes. Rapier uses
 // short, overlapping oriented floor/rail colliders for predictable rolling contact.
-const COLLISION_SEGMENTS = TEST_MODE ? 480 : 900;
 const SAMPLE_COUNT = TEST_MODE ? 1800 : 3000;
 
 const renderer = new THREE.WebGLRenderer({
@@ -872,62 +871,22 @@ async function createPhysics(): Promise<void> {
   const fixedTrackBody = physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed());
   trackColliders = [];
 
-  // Use deterministic convex primitives for the rolling surface instead of the
-  // previous concave, stitched trimeshes. A dense sequence of overlapping
-  // oriented plates follows the visible channel floor; capsule rails follow
-  // both inside edges. This preserves true Rapier contact without relying on
-  // one-sided triangle edges at tight loop and helix transitions.
-  const frameSamples = computeTransportedFrames(centreCurve, COLLISION_SEGMENTS * 2);
-  for (const laneSign of laneSigns) {
-    for (let i = 0; i < COLLISION_SEGMENTS; i += 1) {
-      const t0 = i / COLLISION_SEGMENTS;
-      const t1 = (i + 1) / COLLISION_SEGMENTS;
-      const start = centreCurve.getPointAt(t0).add(vector(laneSign * 1.25, 0, 0));
-      const end = centreCurve.getPointAt(t1).add(vector(laneSign * 1.25, 0, 0));
-      const centre = start.clone().add(end).multiplyScalar(0.5);
-      const segmentLength = start.distanceTo(end);
-      const halfLength = segmentLength * 0.56;
-      const frameIndex = i * 2 + 1;
-      const tangent = frameSamples.tangents[frameIndex]!;
-      const side = frameSamples.sides[frameIndex]!;
-      const up = frameSamples.ups[frameIndex]!;
-
-      // Both tracks are translations of one centerline with a shared frame.
-      const floorRotation = new THREE.Quaternion().setFromRotationMatrix(
-        new THREE.Matrix4().makeBasis(side, up, tangent.clone().negate())
-      );
-      const floorCentre = centre.clone().addScaledVector(up, 0.02);
-      const floorCollider = RAPIER.ColliderDesc.cuboid(0.61, 0.10, halfLength)
-        .setFriction(0.12)
-        .setRestitution(0.012)
-        .setTranslation(floorCentre.x, floorCentre.y, floorCentre.z)
-        .setRotation({
-          x: floorRotation.x,
-          y: floorRotation.y,
-          z: floorRotation.z,
-          w: floorRotation.w
-        });
-      trackColliders.push(physicsWorld.createCollider(floorCollider, fixedTrackBody));
-
-      const railRotation = new THREE.Quaternion().setFromUnitVectors(vector(0, 1, 0), tangent);
-      for (const edgeSign of [-1, 1]) {
-        const railCentre = centre.clone()
-          .addScaledVector(side, edgeSign * 0.72)
-          .addScaledVector(up, 0.80);
-        const railCollider = RAPIER.ColliderDesc.capsule(halfLength, 0.18)
-          .setFriction(0.10)
-          .setRestitution(0.01)
-          .setTranslation(railCentre.x, railCentre.y, railCentre.z)
-          .setRotation({
-            x: railRotation.x,
-            y: railRotation.y,
-            z: railRotation.z,
-            w: railRotation.w
-          });
-        trackColliders.push(physicsWorld.createCollider(railCollider, fixedTrackBody));
-      }
-    }
-  }
+  // Use each continuous channel mesh as the physical rolling surface. Both
+  // lanes are exact translations of one centerline and share its frames, so
+  // the floor and containment walls remain continuous across every curved
+  // ramp, loop and helix segment (unlike short convex plates at steep bends).
+  channelBuilds.forEach((build) => {
+    const positionArray = build.geometry.getAttribute("position").array as Float32Array;
+    const indexArray = build.geometry.index?.array;
+    if (!indexArray) throw new Error("The race channel collision mesh has no triangle indices.");
+    const colliderDesc = RAPIER.ColliderDesc.trimesh(
+      new Float32Array(positionArray),
+      new Uint32Array(Array.from(indexArray))
+    )
+      .setFriction(0.12)
+      .setRestitution(0.012);
+    trackColliders.push(physicsWorld.createCollider(colliderDesc, fixedTrackBody));
+  });
 
   const bowlPositions = funnelGeometry.getAttribute("position").array as Float32Array;
   const bowlIndices = funnelGeometry.index?.array;
