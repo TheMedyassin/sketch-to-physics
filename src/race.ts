@@ -219,10 +219,13 @@ function appendParametric(
  */
 function buildCentreCurve(): THREE.CatmullRomCurve3 {
   const points: THREE.Vector3[] = [];
+  // A real accelerating launch ramp: the racers begin on a sustained incline,
+  // not on the nearly level staging stretch that caused the old simulation
+  // to settle before reaching the first stunt.
   appendSpline(points, [
-    [0, 46, 10], [0, 46, 4], [0, 44, -3], [-2, 41, -10],
-    [3, 38, -16], [0, 34, -22], [0, 30, -25]
-  ], 84);
+    [0, 50, 14], [0, 48, 8], [0, 44, 1], [-2, 40, -7],
+    [3, 37, -14], [0, 33, -21], [0, 30, -25]
+  ], 96);
 
   const loopRadius = 4;
   const loopCentreY = 34;
@@ -615,6 +618,62 @@ for (const z of supportPositions) {
     structure.add(brace);
   }
 }
+// The opening ramp gets its own load-bearing frames rather than appearing to
+// hang from the distant hall columns. Each crossbeam follows the changing ramp
+// elevation and carries both parallel race channels.
+const launchSupports = new THREE.Group();
+scene.add(launchSupports);
+const launchSupportFrames = [
+  { z: 10, beamY: 47.0 },
+  { z: 0, beamY: 42.2 },
+  { z: -10, beamY: 37.3 }
+];
+for (const frame of launchSupportFrames) {
+  const postTop = frame.beamY;
+  const postBottom = -4.45;
+  const postHeight = postTop - postBottom;
+  for (const x of [-3.8, 3.8]) {
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.19, 0.26, postHeight, 16),
+      darkSteel
+    );
+    post.position.set(x, (postTop + postBottom) * 0.5, frame.z);
+    post.castShadow = true;
+    post.receiveShadow = true;
+    launchSupports.add(post);
+
+    const foot = new THREE.Mesh(
+      new THREE.BoxGeometry(1.0, 0.18, 1.0),
+      darkSteel
+    );
+    foot.position.set(x, postBottom, frame.z);
+    launchSupports.add(foot);
+
+    const anchor = new THREE.Mesh(
+      new THREE.BoxGeometry(0.62, 0.12, 0.62),
+      edgeSteel
+    );
+    anchor.position.set(x, postBottom + 0.15, frame.z);
+    launchSupports.add(anchor);
+  }
+
+  const beam = new THREE.Mesh(
+    new THREE.BoxGeometry(8.2, 0.32, 0.52),
+    darkSteel
+  );
+  beam.position.set(0, frame.beamY, frame.z);
+  beam.castShadow = true;
+  beam.receiveShadow = true;
+  launchSupports.add(beam);
+
+  const saddle = new THREE.Mesh(
+    new THREE.BoxGeometry(4.8, 0.16, 0.9),
+    edgeSteel
+  );
+  saddle.position.set(0, frame.beamY + 0.22, frame.z);
+  launchSupports.add(saddle);
+}
+
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 165), floorMaterial);
 ground.rotation.x = -Math.PI / 2;
 ground.position.set(0, -4.55, -48);
@@ -834,7 +893,9 @@ function resetRace(): void {
   phaseLabel.textContent = "GRID · READY";
   recordStatus.textContent = "Ready to capture · 9:16 physics race";
 
-  const releaseDelay = TEST_MODE ? 1500 : 2300;
+  // Leave a deterministic inspection window after Rapier and the full track
+  // have initialised; CI can verify both marbles before the launch releases.
+  const releaseDelay = TEST_MODE ? 4500 : 2300;
   if (TEST_MODE) {
     countdown.classList.add("is-visible");
     countdownTimers.push(window.setTimeout(() => countdown.classList.remove("is-visible"), 230));
