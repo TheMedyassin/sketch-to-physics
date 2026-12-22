@@ -16,7 +16,7 @@ The current workspace is an editor foundation for building simple physics scenes
 
 ## Marble Grand Prix
 
-Open `race.html` for the portrait-first 9:16 Marble Grand Prix. It features a long, multi-level metallic course, two side-by-side racers, split and shared lane sections, a moving camera, a final funnel and a winner reveal after the finish. Each new run alternates the winner so both racers take turns winning. Use **Record Reel** to capture the exact 720×1280 canvas at 30 FPS as a silent WebM video; the surrounding browser interface is not recorded. The browser smoke suite checks the portrait canvas, race completion and downloadable recording.
+Open `race.html` for the portrait-first 9:16 Marble Grand Prix. It features a long, multi-level metallic course, two side-by-side racers, split and shared lane sections, a moving camera, a final funnel and a winner reveal after the finish. Each new run alternates the winner so both racers take turns winning. Use **Record Reel** to capture the exact 720×1280 race view, including its progress HUD and finish reveal, at 30 FPS as a silent WebM video; the surrounding page interface is not recorded. The browser smoke suite checks the portrait canvas, race completion and downloadable recording.
 
 ## Development
 
