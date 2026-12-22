@@ -933,6 +933,44 @@ try {
   }
   console.log("[smoke] Main workspace passed: editor history, local saving, object placement, transforms, deletion, clear, simulation, static platforms and ramps.");
 
+  // Exercise the Reel Race route, its fixed portrait capture canvas, finish reveal and recorder.
+  stage = "testing the portrait Marble Grand Prix and Reel recorder";
+  await page.goto(\`http://127.0.0.1:\${port}/sketch-to-physics/race.html?test=1\`, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(
+    () => document.querySelector("#race-stage canvas") !== null
+      && document.querySelector("#race-stage")?.dataset.raceState === "racing",
+    null,
+    { timeout: 10000 }
+  );
+  const raceCanvas = page.locator("#race-stage canvas");
+  const raceDimensions = await raceCanvas.evaluate((canvas) => ({ width: canvas.width, height: canvas.height }));
+  if (raceDimensions.width !== 720 || raceDimensions.height !== 1280) {
+    throw new Error(\`Reel canvas must be 720×1280. Received: \${JSON.stringify(raceDimensions)}\`);
+  }
+  await page.locator("#record-race").click();
+  if (!(await page.locator("#record-race").getAttribute("class"))?.includes("is-recording")) {
+    throw new Error("The Reel recorder did not enter its recording state.");
+  }
+  await page.waitForFunction(
+    () => document.querySelector("#race-stage")?.dataset.raceState === "finished"
+      && document.querySelector("#race-finish")?.hidden === false,
+    null,
+    { timeout: 15000 }
+  );
+  const raceWinner = await page.locator("#race-winner").textContent();
+  if (raceWinner !== "CYAN" && raceWinner !== "MAGENTA") {
+    throw new Error(\`The race did not reveal a valid winner after the finish: \${raceWinner}\`);
+  }
+  const [raceDownload] = await Promise.all([
+    page.waitForEvent("download", { timeout: 10000 }),
+    page.locator("#record-race").click()
+  ]);
+  if (!raceDownload.suggestedFilename().endsWith(".webm")) {
+    throw new Error(\`The Reel recording did not produce a WebM file: \${raceDownload.suggestedFilename()}\`);
+  }
+  console.log(\`[smoke] Marble Grand Prix passed: 9:16 capture canvas, finish reveal (\${raceWinner}), and downloadable WebM recording.\`);
+
+
 } finally {
   // Stop the browser process and preview server even if an assertion fails.
   // The connected Browser is only a client. Kill the BrowserServer to terminate
