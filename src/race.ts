@@ -36,6 +36,7 @@ type Marble = {
   group: THREE.Group;
   color: MarbleColor;
   progress: number;
+  distanceToPath: number;
   lastSample: number;
   finished: boolean;
 };
@@ -58,7 +59,7 @@ declare global {
         captureHeight: number;
         fps: number;
         winner: string | null;
-        marbles: Array<{ color: string; position: [number, number, number]; speed: number; progress: number }>;
+        marbles: Array<{ color: string; position: [number, number, number]; speed: number; progress: number; distanceToPath: number }>;
       };
     };
   }
@@ -808,6 +809,7 @@ function updateMarblesAndCamera(delta: number): void {
     const nearest = findNearestSample(transform.position, marble.lastSample);
     marble.lastSample = nearest.index;
     marble.progress = nearest.index / (routeSamples.length - 1);
+    marble.distanceToPath = Math.sqrt(nearest.distanceSquared);
     progressSum += marble.progress;
 
     if (!marble.finished && marble.progress >= 0.996) {
@@ -818,8 +820,13 @@ function updateMarblesAndCamera(delta: number): void {
     // fabricated winner. This also makes collider regressions visible.
     if (!marble.finished && transform.position.y < supportFloorY - 18) {
       marble.finished = true;
-      const remaining = marbles.findIndex((candidate) => !candidate.finished);
-      if (remaining >= 0 && remaining !== marbles.indexOf(marble)) finishRace(remaining);
+      marble.group.visible = false;
+      recordStatus.textContent = marble.color + " did not finish · DNF";
+      if (marbles.every((candidate) => candidate.finished) && !raceFinished) {
+        stage.dataset.raceState = "stalled";
+        phaseLabel.textContent = "NO FINISH";
+        recordStatus.textContent = "Both marbles failed to reach the finish.";
+      }
     }
 
     const speed = Math.hypot(velocity.x, velocity.y, velocity.z);
@@ -944,6 +951,7 @@ async function initialiseRace(): Promise<void> {
         group: visual,
         color,
         progress: 0,
+        distanceToPath: 0,
         lastSample: 0,
         finished: false
       });
@@ -980,7 +988,8 @@ async function initialiseRace(): Promise<void> {
             color: marble.color,
             position: [transform.position.x, transform.position.y, transform.position.z] as [number, number, number],
             speed: Math.hypot(velocity.x, velocity.y, velocity.z),
-            progress: marble.progress
+            progress: marble.progress,
+            distanceToPath: marble.distanceToPath
           };
         })
       })
