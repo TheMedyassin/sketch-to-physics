@@ -265,8 +265,9 @@ export class RacePhysicsWorld {
     }
     const velocity = new this.Jolt.Vec3(velocityValue.x, velocityValue.y, velocityValue.z);
     try {
+      // BodyInterface.SetLinearVelocity activates the body; ResetMotion here
+      // would erase the velocity we just applied.
       this.bodyInterface.SetLinearVelocity(body.GetID(), velocity);
-      body.ResetMotion();
     } finally {
       this.Jolt.destroy(velocity);
     }
