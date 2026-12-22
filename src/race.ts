@@ -932,7 +932,7 @@ function resetRace(): void {
   finishTimes = [null, null];
   firstFinishAt = null;
   physicsAccumulator = 0;
-  lastSampleIndices = [0, 0];
+  lastSampleIndices = [START_SAMPLE_INDEX, START_SAMPLE_INDEX];
   trackContactChecks = [0, 0];
   trackContactFrames = [0, 0];
   trackContactBins = [Array(24).fill(0), Array(24).fill(0)];
