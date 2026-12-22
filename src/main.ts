@@ -102,6 +102,8 @@ const allToolbarButtons = [
   saveExperimentButton,
   loadExperimentButton,
   deleteExperimentButton,
+  experimentNameInput,
+  experimentSelect,
   graphicsQualitySelect
 ];
 
@@ -150,7 +152,6 @@ const redoHistory: SceneSnapshot[] = [];
 const MAX_HISTORY_STEPS = 50;
 const savedExperiments: SavedExperiment[] = [];
 let activeExperimentId: string | null = null;
-let activeExperimentName: string | null = null;
 let transformDragSnapshot: SceneSnapshot | null = null;
 let activeScene: THREE.Scene | null = null;
 
@@ -852,7 +853,6 @@ function saveExperiment(): void {
     writeSavedExperiments(next);
     savedExperiments.splice(0, savedExperiments.length, ...next);
     activeExperimentId = saved.id;
-    activeExperimentName = saved.name;
     experimentTitle.textContent = saved.name;
     experimentNameInput.value = saved.name;
     renderSavedExperiments(saved.id);
