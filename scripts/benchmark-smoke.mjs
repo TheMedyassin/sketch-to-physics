@@ -397,6 +397,9 @@ try {
     null,
     { timeout: 5000 }
   );
+  if (!await redoAction.isDisabled()) {
+    throw new Error("Creating a new object after Undo should clear the stale Redo history.");
+  }
 
   const firstSelectedBody = await viewportCanvas.getAttribute("data-selected-body");
   if (!firstSelectedBody || await viewportCanvas.getAttribute("data-placement-mode") !== "none") {
@@ -510,16 +513,8 @@ try {
   }
 
   const gizmoTransformBeforeUndo = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
-  const gizmoHistoryBeforeUndo = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getHistoryState() ?? null);
   await undoAction.click();
   const gizmoTransformAfterUndo = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
-  const gizmoHistoryAfterUndo = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getHistoryState() ?? null);
-  console.log("[smoke][history-debug] gizmo undo", JSON.stringify({
-    before: gizmoTransformBeforeUndo,
-    after: gizmoTransformAfterUndo,
-    historyBefore: gizmoHistoryBeforeUndo,
-    historyAfter: gizmoHistoryAfterUndo
-  }));
   if (!gizmoTransformBeforeUndo || !gizmoTransformAfterUndo
     || Math.abs(gizmoTransformBeforeUndo.scale[2] - gizmoTransformAfterUndo.scale[2]) < 0.015) {
     throw new Error("Undo did not revert the most recent Scale Z gizmo drag.");
