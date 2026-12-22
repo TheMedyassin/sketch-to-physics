@@ -34,12 +34,14 @@ const renderer = new THREE.WebGLRenderer({
   alpha: false,
   powerPreference: "high-performance"
 });
+const PREVIEW_WIDTH = TEST_MODE ? 360 : 480;
+const PREVIEW_HEIGHT = Math.round(PREVIEW_WIDTH * OUTPUT_HEIGHT / OUTPUT_WIDTH);
 renderer.setPixelRatio(1);
-renderer.setSize(OUTPUT_WIDTH, OUTPUT_HEIGHT, false);
+renderer.setSize(PREVIEW_WIDTH, PREVIEW_HEIGHT, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = false;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.domElement.className = "race-canvas";
 renderer.domElement.setAttribute("aria-label", "Portrait 3D physically simulated marble race");
@@ -57,7 +59,7 @@ scene.fog = new THREE.FogExp2("#090f15", 0.00115);
 scene.environmentIntensity = 0.72;
 
 const camera = new THREE.PerspectiveCamera(46, OUTPUT_WIDTH / OUTPUT_HEIGHT, 0.1, 900);
-camera.position.set(34, 39, 26);
+camera.position.set(22, 27, -10);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.035).texture;
@@ -67,7 +69,7 @@ scene.add(new THREE.HemisphereLight("#dce8ed", "#1d2830", 1.35));
 const keyLight = new THREE.DirectionalLight("#fff0d8", 3.1);
 keyLight.position.set(-48, 92, 55);
 keyLight.castShadow = true;
-keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.mapSize.set(1024, 1024);
 keyLight.shadow.camera.near = 1;
 keyLight.shadow.camera.far = 620;
 keyLight.shadow.camera.left = -44;
@@ -527,8 +529,8 @@ for (let i = 0; i < supportCount; i += 1) {
 }
 for (const mesh of [postMesh, crossBeamMesh, braceMesh]) {
   mesh.instanceMatrix.needsUpdate = true;
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
   trackGroup.add(mesh);
 }
 
@@ -597,7 +599,7 @@ for (let i = 0; i < 12; i += 1) {
   }
 }
 hallColumns.instanceMatrix.needsUpdate = true;
-hallColumns.castShadow = true;
+hallColumns.castShadow = false;
 scene.add(hallColumns);
 
 const finishFunnel = new THREE.Mesh(
@@ -902,15 +904,15 @@ function updateCamera(delta: number): void {
     ? visibleMarbles.reduce((sum, marble) => sum + marble.progress, 0) / visibleMarbles.length
     : 1;
   const frame = frameAt(averageProgress);
-  const overview = raceStartedAt === null || performance.now() - raceStartedAt < 2400;
+  const overview = raceStartedAt === null || performance.now() - raceStartedAt < 900;
   const desiredPosition = overview
-    ? new THREE.Vector3(31, 40, 27)
+    ? new THREE.Vector3(22, 27, -10)
     : midpoint.clone()
       .addScaledVector(frame.up, 10.5)
       .addScaledVector(frame.side, 13.5)
       .addScaledVector(frame.tangent, -17.5);
   const target = overview
-    ? new THREE.Vector3(0, 17, -43)
+    ? new THREE.Vector3(0, 14, -44)
     : midpoint.clone().addScaledVector(frame.tangent, 5.5).addScaledVector(frame.up, 0.8);
   camera.position.lerp(desiredPosition, 1 - Math.pow(0.001, delta));
   camera.lookAt(target);
@@ -1029,6 +1031,11 @@ recordButton.addEventListener("click", () => {
     return;
   }
   try {
+    if (!TEST_MODE) {
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.needsUpdate = true;
+      renderer.setSize(OUTPUT_WIDTH, OUTPUT_HEIGHT, false);
+    }
     recordingStream = recordingCanvas.captureStream(RECORD_FPS);
     const mimeType = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]
       .find((type) => MediaRecorder.isTypeSupported(type));
@@ -1059,6 +1066,10 @@ recordButton.addEventListener("click", () => {
       window.setTimeout(() => URL.revokeObjectURL(url), 60000);
       recordingStream?.getTracks().forEach((track) => track.stop());
       recordingStream = null;
+      if (!TEST_MODE) {
+        renderer.shadowMap.enabled = false;
+        renderer.setSize(PREVIEW_WIDTH, PREVIEW_HEIGHT, false);
+      }
       recordButton.classList.remove("is-recording");
       recordButton.querySelector("span")!.textContent = "Record Reel";
       recordStatus.textContent = "Your silent 9:16 Reel video has been saved.";
@@ -1072,6 +1083,10 @@ recordButton.addEventListener("click", () => {
     recordStatus.textContent = "Recording could not start. Try a current desktop browser.";
     recordingStream?.getTracks().forEach((track) => track.stop());
     recordingStream = null;
+    if (!TEST_MODE) {
+      renderer.shadowMap.enabled = false;
+      renderer.setSize(PREVIEW_WIDTH, PREVIEW_HEIGHT, false);
+    }
   }
 });
 
@@ -1141,6 +1156,7 @@ window.addEventListener("beforeunload", () => {
 stage.dataset.trackQuality = "vertical-engineering-v3";
 stage.dataset.trackLength = courseLength.toFixed(1);
 stage.dataset.surfaceClearance = SURFACE_CLEARANCE.toFixed(2);
+stage.dataset.previewResolution = PREVIEW_WIDTH + "x" + PREVIEW_HEIGHT;
 stage.dataset.raceState = "loading";
 animationFrame = window.requestAnimationFrame(animate);
 void startRace();

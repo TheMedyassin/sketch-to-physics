@@ -963,8 +963,8 @@ try {
     width: canvas.width,
     height: canvas.height
   }));
-  if (raceDimensions.width !== 720 || raceDimensions.height !== 1280) {
-    throw new Error(`Reel canvas must be 720×1280. Received: ${JSON.stringify(raceDimensions)}`);
+  if (raceDimensions.width !== 360 || raceDimensions.height !== 640) {
+    throw new Error(`Test-mode live preview must be 360×640 while preserving the 9:16 composition. Received: ${JSON.stringify(raceDimensions)}`);
   }
 
   const courseDiagnostics = await raceStage.evaluate((element) => ({
@@ -986,9 +986,12 @@ try {
 
   await page.waitForFunction(
     () => Number(document.querySelector("#race-stage")?.dataset.renderFps ?? 0) > 0
-      && Number(document.querySelector("#race-stage")?.dataset.physicsTime ?? 0) > 0.3,
+      && Math.max(
+        Number(document.querySelector("#race-stage")?.dataset.cyanProgress ?? 0),
+        Number(document.querySelector("#race-stage")?.dataset.magentaProgress ?? 0)
+      ) >= 0.11,
     null,
-    { timeout: 15000, polling: 100 }
+    { timeout: 45000, polling: 100 }
   );
   await mkdir("artifacts", { recursive: true });
   await raceStage.screenshot({ path: "artifacts/marble-grand-prix-rebuild.png" });
