@@ -953,10 +953,6 @@ try {
       null,
       { timeout: 30000, polling: 50 }
     );
-    // Export the actual WebGL drawing buffer directly; this avoids the
-    // Playwright element-stability wait on an animated canvas.
-    await page.waitForTimeout(260);
-    await saveRaceCanvas("marble-grand-prix-preview.png");
   } catch (error) {
     const diagnostics = await page.evaluate(() => ({
       canvasPresent: document.querySelector("#race-stage canvas") !== null,
@@ -968,17 +964,17 @@ try {
     })).catch(() => null);
     throw new Error(`Marble Grand Prix did not initialise. Browser errors: ${pageErrors.join("\\n")}\\nDOM: ${JSON.stringify(diagnostics)}\\nOriginal error: ${String(error)}`);
   }
-  const raceDimensions = await raceCanvas.evaluate((canvas) => ({ width: canvas.width, height: canvas.height }));
-  if (raceDimensions.width !== 720 || raceDimensions.height !== 1280) {
-    throw new Error(`Reel canvas must be 720×1280. Received: ${JSON.stringify(raceDimensions)}`);
-  }
+
+  // Capture the initial positions immediately after the countdown is detected.
+  // Do this before canvas export or other browser work can consume the launch window.
   const raceDiagnostics = await page.evaluate(() => ({
     stage: { ...document.querySelector("#race-stage")?.dataset },
     stats: window.__MARBLE_RACE_TEST__?.getStats?.(),
     marbles: window.__MARBLE_RACE_TEST__?.getMarbles?.()
   }));
   console.log(`[smoke] Marble Grand Prix initial diagnostics: ${JSON.stringify(raceDiagnostics)}`);
-  if (raceDiagnostics.stats?.engine !== "rapier3d"
+  if (raceDiagnostics.stage.raceState !== "countdown"
+    || raceDiagnostics.stats?.engine !== "rapier3d"
     || raceDiagnostics.stats?.mode !== "rigid-body"
     || raceDiagnostics.stats?.courseLength < 180
     || raceDiagnostics.marbles?.length !== 2
@@ -992,6 +988,13 @@ try {
       raceDiagnostics.marbles[0].z - raceDiagnostics.marbles[1].z
     ) < 1.2) {
     throw new Error(`The rebuilt course or marble start/contact diagnostics are invalid: ${JSON.stringify(raceDiagnostics)}`);
+  }
+
+  await page.waitForTimeout(100);
+  await saveRaceCanvas("marble-grand-prix-preview.png");
+  const raceDimensions = await raceCanvas.evaluate((canvas) => ({ width: canvas.width, height: canvas.height }));
+  if (raceDimensions.width !== 720 || raceDimensions.height !== 1280) {
+    throw new Error(`Reel canvas must be 720×1280. Received: ${JSON.stringify(raceDimensions)}`);
   }
   await page.locator("#record-race").click();
   if (!(await page.locator("#record-race").getAttribute("class"))?.includes("is-recording")) {
