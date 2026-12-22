@@ -14,6 +14,10 @@ The current workspace is an editor foundation for building simple physics scenes
 - Right-drag to orbit, middle-drag to pan, and use the mouse wheel to zoom.
 - Use **Run** and **Pause** to control the simulation. Beginning an object edit pauses the simulation.
 
+## Marble Grand Prix
+
+Open `race.html` for the portrait-first 9:16 Marble Grand Prix. It features a long, multi-level metallic course, two side-by-side racers, split and shared lane sections, a moving camera, a final funnel and a winner reveal after the finish. Each new run alternates the winner so both racers take turns winning. Use **Record Reel** to capture the exact 720×1280 canvas at 30 FPS as a silent WebM video; the surrounding browser interface is not recorded. The browser smoke suite checks the portrait canvas, race completion and downloadable recording.
+
 ## Development
 
 The project uses TypeScript, Three.js for rendering and Jolt Physics for the live workspace. Rapier remains in a separate benchmark page for repeatable engine comparisons.
