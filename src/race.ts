@@ -94,7 +94,7 @@ scene.background = new THREE.Color("#111a20");
 scene.fog = new THREE.FogExp2("#111a20", 0.0022);
 scene.environmentIntensity = 0.8;
 
-const camera = new THREE.PerspectiveCamera(43, WIDTH / HEIGHT, 0.1, 360);
+const camera = new THREE.PerspectiveCamera(48, WIDTH / HEIGHT, 0.1, 360);
 camera.position.set(28, 54, 26);
 camera.lookAt(0, 26, -44);
 
@@ -224,21 +224,23 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   // to settle before reaching the first stunt.
   appendSpline(points, [
     [0, 50, 14], [0, 48, 8], [0, 44, 1], [-2, 40, -7],
-    [3, 37, -14], [0, 33, -21], [0, 30, -25]
-  ], 96);
+    [3, 37, -14], [0, 33, -21], [0, 31, -23], [0, 30, -24], [0, 30, -25]
+  ], 108);
 
-  const loopRadius = 4;
-  const loopCentreY = 34;
-  const loopCentreZ = -29;
+  // The incoming ramp now finishes exactly at the bottom of the loop.
+  // Match position and tangent to avoid a 4-unit gap at the loop entrance.
+  const loopRadius = 5.5;
+  const loopCentreY = 35.5;
+  const loopCentreZ = -25;
   appendParametric(points, 180, (t) => {
     const angle = Math.PI * 2 * t;
     return vector(0, loopCentreY - loopRadius * Math.cos(angle), loopCentreZ - loopRadius * Math.sin(angle));
   });
 
   appendSpline(points, [
-    [0, 30, -29], [-4, 28, -39], [-8, 26, -47],
-    [-8, 25.5, -54], [-8, 25, -58]
-  ], 90);
+    [0, 30, -25], [0, 29.7, -30], [-1.5, 28.8, -35],
+    [-4, 28, -39], [-8, 26, -47], [-8, 25.5, -54], [-8, 25, -58]
+  ], 120);
 
   const helixRadius = 5;
   const helixCentreX = -3;
@@ -253,7 +255,7 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   });
 
   appendSpline(points, [
-    [-8, 15, -60], [-9, 14.2, -67], [-7, 13.4, -73],
+    [-8, 15, -58], [-8, 14.2, -67], [-7, 13.4, -73],
     [0, 12.6, -75], [7, 11.8, -73], [9, 11, -67],
     [9, 10.4, -61], [5, 9.9, -57], [0, 9.4, -56],
     [-5, 8.9, -58], [-9, 8.4, -63], [-9, 7.9, -70],
@@ -261,8 +263,9 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   ], 230);
 
   appendSpline(points, [
-    [0, 7, -82], [-1.2, 6.8, -85], [-2.1, 7, -88], [-2.1, 7, -90]
-  ], 54);
+    [0, 7, -80], [0, 6.9, -82], [-1.2, 6.8, -85],
+    [-2.1, 7, -88], [-2.1, 7, -90]
+  ], 70);
 
   appendParametric(points, 160, (t) => {
     const angle = Math.PI + Math.PI * 2 * t;
@@ -541,11 +544,11 @@ dropGlass.receiveShadow = true;
 scene.add(dropGlass);
 
 const loopBrace = new THREE.Mesh(
-  new THREE.TorusGeometry(4.25, 0.085, 12, 144),
+  new THREE.TorusGeometry(5.75, 0.085, 12, 180),
   darkSteel
 );
 loopBrace.rotation.y = Math.PI / 2;
-loopBrace.position.set(0, 34, -29);
+loopBrace.position.set(0, 35.5, -25);
 loopBrace.castShadow = true;
 scene.add(loopBrace);
 
@@ -1049,10 +1052,12 @@ function updateRace(now: number, delta: number): void {
     camera.lookAt(0, 26, -44);
   } else {
     const tangent = centreCurve.getTangentAt(THREE.MathUtils.clamp(averageProgress, 0.015, 0.985));
+    // Keep the portrait chase camera outside the loop/channel geometry. The
+    // previous 10.5-unit offset moved the camera inside the track on tight bends.
     const desiredCamera = midpoint.clone()
-      .addScaledVector(tangent, -10.5)
-      .add(vector(0, 5.2, 0));
-    const lookTarget = midpoint.clone().addScaledVector(tangent, 4.2).add(vector(0, 0.45, 0));
+      .addScaledVector(tangent, -18)
+      .add(vector(0, 9, 0));
+    const lookTarget = midpoint.clone().addScaledVector(tangent, 6).add(vector(0, 1.2, 0));
     camera.position.lerp(desiredCamera, 1 - Math.pow(0.0007, Math.max(delta, 0.001)));
     camera.lookAt(lookTarget);
   }
