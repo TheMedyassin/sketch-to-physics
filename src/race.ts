@@ -275,17 +275,18 @@ function buildRaceRoute(): THREE.CatmullRomCurve3 {
   appendSpline(points, [
     [0, 52, 44], [0, 46, 34], [-4, 39, 22], [-8, 32, 9],
     [-8, 26, -4], [-4, 21, -16], [3, 18, -26],
-    [7, 16, -34], [7, 6, -37], [7, 4, -38]
-  ], 140);
+    [7, 16, -34], [7, 12, -36], [7, 8, -38],
+    [7, 5, -40], [7, 4, -41], [7, 4, -42]
+  ], 170);
 
-  // The loop begins at its bottom, climbs through the crown and returns to
-  // the same lower exit, converting launch height into loop speed.
-  appendVerticalLoop(points, 7, 10, -38, 6, 220);
+  // The loop starts at its bottom after a curved, progressively steeper
+  // launch drop. Its exit tangent is aligned with the transfer into the helix.
+  appendVerticalLoop(points, 7, 10, -42, 6, 240);
 
-  // A short low transfer maintains the tangent and feeds the upper helix.
+  // Straight low transfer: four metres of run-out before the helix begins.
   appendSpline(points, [
-    [7, 4, -38], [7, 4, -44], [7, 4, -50]
-  ], 50);
+    [7, 4, -42], [7, 4, -44], [7, 4, -46], [7, 4, -48], [7, 4, -50]
+  ], 70);
 
   // Two full turns around the central tower, descending 14.5 vertical metres.
   appendHelix(points, -1, -50, 8, 4, 2.0, 14.5, 280);
