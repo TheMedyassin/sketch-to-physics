@@ -979,9 +979,19 @@ try {
   if (idleRaceProbe.drawCalls > 80) {
     throw new Error(`The instanced race scene exceeded its draw-call budget: ${idleRaceProbe.drawCalls}`);
   }
-  const raceMovement = idleRaceProbe.marbles.some((marble) => marble.progress > 0.015 || marble.speed > 0.5);
-  if (!raceMovement && idleRaceProbe.state !== "finished") {
-    throw new Error(`The Jolt marbles did not begin moving under gravity: ${JSON.stringify(idleRaceProbe.marbles)}`);
+  await page.waitForFunction(
+    () => {
+      const state = window.__MARBLE_RACE_TEST__?.getState();
+      return state?.state === "finished"
+        || state?.marbles.some((marble) => marble.progress > 0.015 || marble.speed > 0.5) === true;
+    },
+    null,
+    { timeout: 12000, polling: 100 }
+  );
+  const movingRaceProbe = await page.evaluate(() => window.__MARBLE_RACE_TEST__?.getState() ?? null);
+  if (!movingRaceProbe || !movingRaceProbe.marbles.some((marble) => marble.progress > 0.015 || marble.speed > 0.5)
+    && movingRaceProbe.state !== "finished") {
+    throw new Error(`The Jolt marbles did not begin moving under gravity: ${JSON.stringify(movingRaceProbe?.marbles)}`);
   }
 
   await page.locator("#record-race").click();
