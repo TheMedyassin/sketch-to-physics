@@ -949,9 +949,7 @@ try {
       () => document.querySelector("#race-stage canvas") !== null
         && document.querySelector("#race-stage")?.dataset.trackQuality === "full-physics-v3"
         && document.querySelector("#race-stage")?.dataset.physicsEngine === "rapier3d"
-        && ["countdown", "racing", "finished"].includes(
-          document.querySelector("#race-stage")?.dataset.raceState ?? ""
-        ),
+        && document.querySelector("#race-stage")?.dataset.raceState === "countdown",
       null,
       { timeout: 30000, polling: 50 }
     );
@@ -959,11 +957,6 @@ try {
     // Playwright element-stability wait on an animated canvas.
     await page.waitForTimeout(260);
     await saveRaceCanvas("marble-grand-prix-preview.png");
-    await page.waitForFunction(
-      () => ["racing", "finished"].includes(document.querySelector("#race-stage")?.dataset.raceState ?? ""),
-      null,
-      { timeout: 30000, polling: 100 }
-    );
   } catch (error) {
     const diagnostics = await page.evaluate(() => ({
       canvasPresent: document.querySelector("#race-stage canvas") !== null,
@@ -991,7 +984,7 @@ try {
     || raceDiagnostics.marbles?.length !== 2
     || raceDiagnostics.marbles.some((marble) =>
       !Number.isFinite(marble.distanceFromExpectedRollingCentre)
-      || marble.distanceFromExpectedRollingCentre > 0.16
+      || marble.distanceFromExpectedRollingCentre > 0.05
     )
     || Math.abs(raceDiagnostics.marbles[0].y - raceDiagnostics.marbles[1].y) > 0.8
     || Math.hypot(
@@ -1029,6 +1022,17 @@ try {
   const finalRaceStats = await page.evaluate(() => window.__MARBLE_RACE_TEST__?.getStats?.() ?? null);
   if (!finalRaceStats || finalRaceStats.steps < 1 || finalRaceStats.state !== "finished") {
     throw new Error(`The race finished without measurable Rapier simulation: ${JSON.stringify(finalRaceStats)}`);
+  }
+  console.log(`[smoke] Physical track-contact diagnostics: ${JSON.stringify({
+    ratios: finalRaceStats.trackContactRatios,
+    coverageBins: finalRaceStats.trackContactCoverage,
+    frames: finalRaceStats.trackContactFrames
+  })}`);
+  if (finalRaceStats.trackContactRatios?.length !== 2
+    || finalRaceStats.trackContactCoverage?.length !== 2
+    || finalRaceStats.trackContactRatios.some((ratio) => ratio < 0.3)
+    || finalRaceStats.trackContactCoverage.some((coverage) => coverage < 16)) {
+    throw new Error(`Both marbles must maintain real contact with the engineered track across most course sections: ${JSON.stringify(finalRaceStats)}`);
   }
   const [raceDownload] = await Promise.all([
     page.waitForEvent("download", { timeout: 10000 }),
