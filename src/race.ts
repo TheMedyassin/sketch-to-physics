@@ -211,14 +211,14 @@ function appendVerticalLoop(
   radius: number,
   samples: number
 ): void {
-  // Enter at the top moving down-course. A full tube contains the marble
-  // through the inverted part of the loop.
+  // Enter at the bottom while travelling down-course. The launch ramp gives
+  // the marble kinetic energy to climb the loop and return to this lower exit.
   for (let i = 1; i <= samples; i += 1) {
-    const angle = Math.PI / 2 + (Math.PI * 2 * i) / samples;
+    const angle = (Math.PI * 2 * i) / samples;
     target.push(new THREE.Vector3(
       centerX,
-      centerY + radius * Math.sin(angle),
-      centerZ + radius * Math.cos(angle)
+      centerY - radius * Math.cos(angle),
+      centerZ - radius * Math.sin(angle)
     ));
   }
 }
@@ -270,42 +270,43 @@ function appendSpiralFunnel(
 function buildRaceRoute(): THREE.CatmullRomCurve3 {
   const points: THREE.Vector3[] = [];
 
-  // Continuous downhill launch: every bend sheds elevation so the
-  // marbles reach the first inversion with enough real kinetic energy.
+  // Long launch descent: the marbles arrive at the bottom of the first
+  // loop with substantial kinetic energy rather than coasting into its crown.
   appendSpline(points, [
     [0, 52, 44], [0, 46, 34], [-4, 39, 22], [-8, 32, 9],
     [-8, 26, -4], [-4, 21, -16], [3, 18, -26],
-    [7, 16, -34], [7, 16, -38]
-  ], 120);
+    [7, 16, -34], [7, 6, -37], [7, 4, -38]
+  ], 140);
 
-  // A full vertical loop entered at its crown after the long launch descent.
-  appendVerticalLoop(points, 7, 10, -38, 6, 200);
+  // The loop begins at its bottom, climbs through the crown and returns to
+  // the same lower exit, converting launch height into loop speed.
+  appendVerticalLoop(points, 7, 10, -38, 6, 220);
 
-  // Keep the exit tangent aligned with the approach and feed the helix.
+  // A short low transfer maintains the tangent and feeds the upper helix.
   appendSpline(points, [
-    [7, 16, -38], [7, 16, -44], [7, 16, -50]
+    [7, 4, -38], [7, 4, -44], [7, 4, -50]
   ], 50);
 
-  // Two full turns around the central tower, losing 14.5 vertical metres.
-  appendHelix(points, -1, -50, 8, 16, 2.0, 14.5, 280);
+  // Two full turns around the central tower, descending 14.5 vertical metres.
+  appendHelix(points, -1, -50, 8, 4, 2.0, 14.5, 280);
 
-  // Four long stacked switchbacks continue the downhill energy profile.
+  // Four stacked switchbacks continue the descent toward the second loop.
   appendSpline(points, [
-    [7, 1.5, -50], [13, 1.1, -62], [13, -1, -74],
-    [-13, -2, -86], [-13, -3, -98],
-    [11, -4, -110], [11, -5, -124], [11, -6, -136],
-    [11, -7, -148]
-  ], 190);
+    [7, -10.5, -50], [13, -10.9, -62], [13, -13, -74],
+    [-13, -14, -86], [-13, -15, -98],
+    [11, -16, -110], [11, -17, -124], [11, -18, -136],
+    [11, -21, -141], [11, -24, -145], [11, -28, -148]
+  ], 220);
 
-  // The second loop is also entered at its crown on a descending approach.
-  appendVerticalLoop(points, 11, -11.5, -148, 4.5, 170);
+  // The lower loop also starts at its bottom after a dedicated drop.
+  appendVerticalLoop(points, 11, -23.5, -148, 4.5, 180);
 
   appendSpline(points, [
-    [11, -7, -148], [14, -9, -158], [13, -11, -170]
-  ], 65);
+    [11, -28, -148], [14, -30, -158], [13, -32, -170]
+  ], 70);
 
   // Three descending funnel revolutions narrow to a drain at the centre.
-  appendSpiralFunnel(points, 0, -11, -170, 13, 0.42, 3, -9, 340);
+  appendSpiralFunnel(points, 0, -32, -170, 13, 0.42, 3, -9, 360);
 
   return new THREE.CatmullRomCurve3(points, false, "centripetal", 0.36);
 }
@@ -436,7 +437,7 @@ function placeCylinderBetween(
   mesh.setMatrixAt(index, dummy.matrix);
 }
 
-const supportFloorY = -29.5;
+const supportFloorY = -50.0;
 for (let i = 0; i < hoopCount; i += 1) {
   const t = 0.012 + (0.976 * i) / (hoopCount - 1);
   const point = route.getPointAt(t);
@@ -494,25 +495,25 @@ floor.receiveShadow = true;
 scene.add(floor);
 
 const hallColumns = new THREE.InstancedMesh(
-  new THREE.CylinderGeometry(0.42, 0.58, 62, 12),
+  new THREE.CylinderGeometry(0.42, 0.58, 106, 12),
   darkSteel,
   10
 );
 const hallColumnLights = new THREE.InstancedMesh(
-  new THREE.BoxGeometry(0.085, 46, 0.1),
+  new THREE.BoxGeometry(0.085, 90, 0.1),
   accentMaterial,
   10
 );
 let hallIndex = 0;
 for (const z of [30, -22, -74, -126, -178]) {
   for (const x of [-27, 27]) {
-    dummy.position.set(x, 4, z);
+    dummy.position.set(x, 3, z);
     dummy.quaternion.identity();
     dummy.scale.setScalar(1);
     dummy.updateMatrix();
     hallColumns.setMatrixAt(hallIndex, dummy.matrix);
 
-    dummy.position.set(x < 0 ? x + 0.48 : x - 0.48, 5, z);
+    dummy.position.set(x < 0 ? x + 0.48 : x - 0.48, 3, z);
     dummy.updateMatrix();
     hallColumnLights.setMatrixAt(hallIndex, dummy.matrix);
     hallIndex += 1;
@@ -530,7 +531,7 @@ const overheadBeams = new THREE.InstancedMesh(
   7
 );
 for (let i = 0; i < 7; i += 1) {
-  dummy.position.set(0, 47, 22 - i * 34);
+  dummy.position.set(0, 58, 22 - i * 34);
   dummy.quaternion.identity();
   dummy.scale.setScalar(1);
   dummy.updateMatrix();
@@ -604,7 +605,7 @@ const funnel = new THREE.Mesh(
     side: THREE.DoubleSide
   })
 );
-funnel.position.set(0, -16, -170);
+funnel.position.set(0, -37, -170);
 funnel.castShadow = false;
 scene.add(funnel);
 
@@ -613,7 +614,7 @@ const funnelRim = new THREE.Mesh(
   warmSteel
 );
 funnelRim.rotation.x = Math.PI / 2;
-funnelRim.position.set(0, -11.65, -170);
+funnelRim.position.set(0, -32.65, -170);
 scene.add(funnelRim);
 
 const drainRim = new THREE.Mesh(
@@ -621,7 +622,7 @@ const drainRim = new THREE.Mesh(
   railMaterial
 );
 drainRim.rotation.x = Math.PI / 2;
-drainRim.position.set(0, -20.2, -170);
+drainRim.position.set(0, -41.2, -170);
 scene.add(drainRim);
 
 const drain = new THREE.Mesh(
@@ -629,7 +630,7 @@ const drain = new THREE.Mesh(
   new THREE.MeshStandardMaterial({ color: "#020609", metalness: 0.1, roughness: 0.96, side: THREE.DoubleSide })
 );
 drain.rotation.x = -Math.PI / 2;
-drain.position.set(0, -20.24, -170);
+drain.position.set(0, -41.24, -170);
 scene.add(drain);
 
 function createMarbleVisual(color: MarbleColor): THREE.Group {
