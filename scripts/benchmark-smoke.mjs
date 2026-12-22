@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 
@@ -937,6 +938,12 @@ try {
   stage = "testing the physics-driven Marble Grand Prix and Reel recorder";
   await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/race.html?test=1`, { waitUntil: "domcontentloaded" });
   const raceCanvas = page.locator("#race-stage canvas");
+  async function saveRaceCanvas(path) {
+    const dataUrl = await raceCanvas.evaluate((canvas) => canvas.toDataURL("image/png"));
+    const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
+    if (!base64) throw new Error("The Marble Grand Prix QA canvas exported an empty image.");
+    await writeFile(path, Buffer.from(base64, "base64"));
+  }
   try {
     await page.waitForFunction(
       () => document.querySelector("#race-stage canvas") !== null
@@ -946,9 +953,10 @@ try {
       null,
       { timeout: 30000, polling: 50 }
     );
-    // Capture the actual wide establishing shot before the marbles are released.
+    // Export the actual WebGL drawing buffer directly; this avoids the
+    // Playwright element-stability wait on an animated canvas.
     await page.waitForTimeout(260);
-    await raceCanvas.screenshot({ path: "marble-grand-prix-preview.png" });
+    await saveRaceCanvas("marble-grand-prix-preview.png");
     await page.waitForFunction(
       () => ["racing", "finished"].includes(document.querySelector("#race-stage")?.dataset.raceState ?? ""),
       null,
@@ -1009,7 +1017,7 @@ try {
       marbles: window.__MARBLE_RACE_TEST__?.getMarbles?.()
     })).catch(() => null);
     console.error(`[smoke] Marble Grand Prix completion diagnostics: ${JSON.stringify(failedRaceDiagnostics)}`);
-    await raceCanvas.screenshot({ path: "marble-grand-prix-failed.png" }).catch(() => undefined);
+    await saveRaceCanvas("marble-grand-prix-failed.png").catch(() => undefined);
     throw new Error(`Physical marble race did not reach the finish. Diagnostics: ${JSON.stringify(failedRaceDiagnostics)}. Original error: ${String(error)}`);
   }
   const raceWinner = await page.locator("#race-winner").textContent();
