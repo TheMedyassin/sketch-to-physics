@@ -879,13 +879,23 @@ function updateRace(now: number, delta: number): void {
   const a = marbleMeshes[0]!.position;
   const b = marbleMeshes[1]!.position;
   const midpoint = a.clone().add(b).multiplyScalar(0.5);
-  const tangent = centreCurve.getTangentAt(THREE.MathUtils.clamp(averageProgress, 0.015, 0.985));
-  const desiredCamera = midpoint.clone()
-    .addScaledVector(tangent, -10.5)
-    .add(vector(0, 5.2, 0));
-  const lookTarget = midpoint.clone().addScaledVector(tangent, 4.2).add(vector(0, 0.45, 0));
-  camera.position.lerp(desiredCamera, 1 - Math.pow(0.0007, Math.max(delta, 0.001)));
-  camera.lookAt(lookTarget);
+  if (!raceRunning && !raceFinished) {
+    // Give viewers a readable establishing view of the complete machine before
+    // the countdown releases the marbles into the course.
+    camera.position.lerp(
+      vector(34, 62, 78),
+      1 - Math.pow(0.012, Math.max(delta, 0.001))
+    );
+    camera.lookAt(0, 22, -48);
+  } else {
+    const tangent = centreCurve.getTangentAt(THREE.MathUtils.clamp(averageProgress, 0.015, 0.985));
+    const desiredCamera = midpoint.clone()
+      .addScaledVector(tangent, -10.5)
+      .add(vector(0, 5.2, 0));
+    const lookTarget = midpoint.clone().addScaledVector(tangent, 4.2).add(vector(0, 0.45, 0));
+    camera.position.lerp(desiredCamera, 1 - Math.pow(0.0007, Math.max(delta, 0.001)));
+    camera.lookAt(lookTarget);
+  }
 
   cyanGlow.position.copy(a).add(vector(0, 0.8, 0));
   magentaGlow.position.copy(b).add(vector(0, 0.8, 0));
