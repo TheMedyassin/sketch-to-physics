@@ -227,9 +227,9 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   // Approach the loop at its near-side tangent, descending vertically into
   // the loop. The earlier bottom-entry ramp crossed the loop's own return arc.
   appendSpline(points, [
-    [0, 58, 14], [0, 56, 8], [0, 54, 1], [0, 52, -7],
-    [0, 50, -14], [0, 48, -18.5], [0, 45, -18.5],
-    [0, 42, -18.5], [0, 39, -18.5], [0, 36.5, -18.5]
+    [0, 62, 14], [0, 60, 8], [0, 57, 1], [0, 54, -7],
+    [0, 52, -14], [0, 50, -18.5], [0, 47, -18.5],
+    [0, 44, -18.5], [0, 40, -18.5], [0, 36.5, -18.5]
   ], 128);
 
   const loopRadius = 6.5;
@@ -380,14 +380,14 @@ type ChannelBuild = { geometry: THREE.BufferGeometry; samples: THREE.Vector3[] }
 function buildChannel(curve: THREE.CatmullRomCurve3): ChannelBuild {
   const segments = TRACK_SEGMENTS;
   const frames = computeTransportedFrames(curve, segments);
-  // Deep, wide machined gutters: the 1.04-unit rolling floor leaves room
-  // around a 0.72-unit marble, while 0.78-unit retaining walls keep fast
-  // racers captured through steep loops and lateral transitions.
+  // Wide polished floor with substantial side walls. The 1.22-unit floor
+  // gives each 0.72-unit marble clearance, while 1.26-unit walls retain
+  // high-speed racers through the loop and steep bank transitions.
   const profile: Array<[number, number]> = [
-    [-0.82, -0.25], [-0.90, 0.46], [-0.78, 0.82], [-0.62, 0.88],
-    [-0.52, 0.12], [0.52, 0.12], [0.62, 0.88], [0.78, 0.82],
-    [0.90, 0.46], [0.82, -0.25], [0.62, -0.36], [0.52, -0.08],
-    [-0.52, -0.08], [-0.62, -0.36]
+    [-0.94, -0.25], [-1.02, 0.65], [-0.86, 1.30], [-0.67, 1.38],
+    [-0.61, 0.12], [0.61, 0.12], [0.67, 1.38], [0.86, 1.30],
+    [1.02, 0.65], [0.94, -0.25], [0.70, -0.36], [0.61, -0.08],
+    [-0.61, -0.08], [-0.70, -0.36]
   ];
   const positions: number[] = [];
   const indices: number[] = [];
@@ -636,9 +636,9 @@ for (const z of supportPositions) {
 const launchSupports = new THREE.Group();
 scene.add(launchSupports);
 const launchSupportFrames = [
-  { z: 10, beamY: 55.5 },
-  { z: 0, beamY: 52.5 },
-  { z: -10, beamY: 49.5 }
+  { z: 10, beamY: 60.5 },
+  { z: 0, beamY: 57.5 },
+  { z: -10, beamY: 51.5 }
 ];
 for (const frame of launchSupportFrames) {
   const postTop = frame.beamY;
@@ -828,7 +828,7 @@ async function createPhysics(): Promise<void> {
     // Keep the channel as a two-sided fixed trimesh. The mesh is finely stitched
     // and the gutter walls provide containment without requiring oriented faces.
     const colliderDesc = RAPIER.ColliderDesc.trimesh(vertices, indices)
-      .setFriction(0.72)
+      .setFriction(0.28)
       .setRestitution(0.018);
     trackColliders.push(physicsWorld.createCollider(colliderDesc, fixedTrackBody));
   });
@@ -851,12 +851,12 @@ async function createPhysics(): Promise<void> {
       .setTranslation(startPoint.x, startPoint.y, startPoint.z)
       .setCanSleep(false)
       .setCcdEnabled(true)
-      .setLinearDamping(0.012)
-      .setAngularDamping(0.02);
+      .setLinearDamping(0.006)
+      .setAngularDamping(0.005);
     const body = physicsWorld.createRigidBody(bodyDesc);
     const collider = physicsWorld.createCollider(
       RAPIER.ColliderDesc.ball(MARBLE_RADIUS)
-        .setFriction(0.52)
+        .setFriction(0.2)
         .setRestitution(0.035),
       body
     );
