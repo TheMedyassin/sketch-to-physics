@@ -275,33 +275,30 @@ function frameAt(progress: number): CourseFrame {
 function makeChannelGeometry(): THREE.BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
+  // A shallow U-shaped cross-section. The flat centre supports rolling while
+  // the angled shoulders return lateral motion toward the middle of the lane.
+  const crossSection: Array<[number, number]> = [
+    [-2.15, 1.65],
+    [-0.85, 0.08],
+    [0.85, 0.08],
+    [2.15, 1.65]
+  ];
   for (const frame of courseFrames) {
-    const floorLeft = frame.point.clone()
-      .addScaledVector(frame.side, -2.55)
-      .addScaledVector(frame.up, 0.08);
-    const floorRight = frame.point.clone()
-      .addScaledVector(frame.side, 2.55)
-      .addScaledVector(frame.up, 0.08);
-    const wallLeft = frame.point.clone()
-      .addScaledVector(frame.side, -2.71)
-      .addScaledVector(frame.up, 1.85);
-    const wallRight = frame.point.clone()
-      .addScaledVector(frame.side, 2.71)
-      .addScaledVector(frame.up, 1.85);
-    for (const vertex of [floorLeft, floorRight, wallLeft, wallRight]) {
+    for (const [sideOffset, upOffset] of crossSection) {
+      const vertex = frame.point.clone()
+        .addScaledVector(frame.side, sideOffset)
+        .addScaledVector(frame.up, upOffset);
       positions.push(vertex.x, vertex.y, vertex.z);
     }
   }
 
   for (let i = 0; i < COURSE_SAMPLES; i += 1) {
-    const a = i * 4;
-    const b = (i + 1) * 4;
-    // Floor triangles face into the channel.
-    indices.push(a, a + 1, b, a + 1, b + 1, b);
-    // The wall triangles also face into the channel, preventing the marbles
-    // from escaping through a visually present but non-colliding side panel.
-    indices.push(a, b, a + 2, b, b + 2, a + 2);
-    indices.push(a + 1, a + 3, b + 1, b + 1, a + 3, b + 3);
+    const a = i * crossSection.length;
+    const b = (i + 1) * crossSection.length;
+    for (let j = 0; j < crossSection.length - 1; j += 1) {
+      indices.push(a + j, a + j + 1, b + j);
+      indices.push(a + j + 1, b + j + 1, b + j);
+    }
   }
 
   const geometry = new THREE.BufferGeometry();
@@ -431,7 +428,7 @@ trackGroup.add(channelMesh);
 
 for (const sign of [-1, 1]) {
   const upperRail = new THREE.Mesh(
-    new THREE.TubeGeometry(createOffsetCurve(0, 1, sign * 2.71, 1.85), 640, 0.12, 10, false),
+    new THREE.TubeGeometry(createOffsetCurve(0, 1, sign * 2.15, 1.65), 640, 0.12, 10, false),
     railMaterial
   );
   upperRail.castShadow = true;
@@ -439,7 +436,7 @@ for (const sign of [-1, 1]) {
   trackGroup.add(upperRail);
 
   const lowerRail = new THREE.Mesh(
-    new THREE.TubeGeometry(createOffsetCurve(0, 1, sign * 2.60, 0.1), 640, 0.075, 8, false),
+    new THREE.TubeGeometry(createOffsetCurve(0, 1, sign * 0.85, 0.08), 640, 0.075, 8, false),
     hardwareMaterial
   );
   trackGroup.add(lowerRail);
@@ -513,8 +510,8 @@ function setBoxBetween(
 
 for (let i = 0; i < supportCount; i += 1) {
   const frame = frameAt(0.025 + (i / (supportCount - 1)) * 0.95);
-  const leftTop = frame.point.clone().addScaledVector(frame.side, -2.85).addScaledVector(frame.up, -0.12);
-  const rightTop = frame.point.clone().addScaledVector(frame.side, 2.85).addScaledVector(frame.up, -0.12);
+  const leftTop = frame.point.clone().addScaledVector(frame.side, -2.45).addScaledVector(frame.up, -0.12);
+  const rightTop = frame.point.clone().addScaledVector(frame.side, 2.45).addScaledVector(frame.up, -0.12);
   const leftFoot = leftTop.clone();
   const rightFoot = rightTop.clone();
   leftFoot.y = -25.0;
@@ -751,7 +748,7 @@ let renderFpsWindowStart = performance.now();
 let lastRenderFps = 0;
 let lastTelemetryAt = performance.now();
 
-const COLLISION_SEGMENTS = 320;
+const COLLISION_SEGMENTS = 240;
 
 function addSegmentedPhysicalChannel(world: RAPIER.World, fixedTrack: RAPIER.RigidBody): number {
   const orientationMatrix = new THREE.Matrix4();
@@ -765,7 +762,7 @@ function addSegmentedPhysicalChannel(world: RAPIER.World, fixedTrack: RAPIER.Rig
     const segmentLength = startFrame.point.distanceTo(endFrame.point);
     // Adjacent boxes overlap by approximately 24% to avoid hairline gaps
     // while keeping collision edges short enough to follow the vertical loops.
-    const halfLength = segmentLength * 0.70 + 0.04;
+    const halfLength = segmentLength * 0.74 + 0.05;
 
     // Three.js course frames use side/up/tangent with a left-handed basis.
     // Rapier's cuboid rotation must be a proper rotation, so local +Z follows
@@ -783,25 +780,39 @@ function addSegmentedPhysicalChannel(world: RAPIER.World, fixedTrack: RAPIER.Rig
       w: orientationQuaternion.w
     };
 
-    const floorCenter = frame.point;
-    const floor = RAPIER.ColliderDesc.cuboid(2.55, 0.08, halfLength)
+    // Centre floor strip.
+    const floorCenter = frame.point.clone().addScaledVector(frame.up, 0.08);
+    const floor = RAPIER.ColliderDesc.cuboid(0.85, 0.08, halfLength)
       .setTranslation(floorCenter.x, floorCenter.y, floorCenter.z)
       .setRotation(rotation)
-      .setFriction(0.42)
+      .setFriction(0.22)
       .setRestitution(0.01);
     world.createCollider(floor, fixedTrack);
     colliderCount += 1;
 
+    // Two inward-facing shoulder plates form the trough. Their collider
+    // rotations match the rendered slope, so gravity naturally guides balls
+    // away from the outer edges rather than pinning them against a flat wall.
     for (const sign of [-1, 1]) {
-      const wallCenter = frame.point.clone()
-        .addScaledVector(frame.side, sign * 2.66)
-        .addScaledVector(frame.up, 0.965);
-      const wall = RAPIER.ColliderDesc.cuboid(0.08, 0.885, halfLength)
-        .setTranslation(wallCenter.x, wallCenter.y, wallCenter.z)
-        .setRotation(rotation)
-        .setFriction(0.42)
+      const shoulderCenter = frame.point.clone()
+        .addScaledVector(frame.side, sign * 1.50)
+        .addScaledVector(frame.up, 0.865);
+      const localBank = new THREE.Quaternion().setFromAxisAngle(
+        new THREE.Vector3(0, 0, 1),
+        sign * 0.877
+      );
+      const shoulderRotation = orientationQuaternion.clone().multiply(localBank);
+      const shoulder = RAPIER.ColliderDesc.cuboid(1.02, 0.08, halfLength)
+        .setTranslation(shoulderCenter.x, shoulderCenter.y, shoulderCenter.z)
+        .setRotation({
+          x: shoulderRotation.x,
+          y: shoulderRotation.y,
+          z: shoulderRotation.z,
+          w: shoulderRotation.w
+        })
+        .setFriction(0.22)
         .setRestitution(0.01);
-      world.createCollider(wall, fixedTrack);
+      world.createCollider(shoulder, fixedTrack);
       colliderCount += 1;
     }
   }
@@ -822,7 +833,7 @@ async function initialisePhysics(): Promise<void> {
 
   for (let index = 0; index < marbles.length; index += 1) {
     const marble = marbles[index]!;
-    const sideOffset = index === 0 ? -0.82 : 0.82;
+    const sideOffset = index === 0 ? -0.38 : 0.38;
     const startFrame = frameAt(0.006);
     const startPosition = startFrame.point.clone()
       .addScaledVector(startFrame.side, sideOffset)
@@ -863,8 +874,8 @@ async function initialisePhysics(): Promise<void> {
   stage.dataset.physicsReady = "true";
   stage.dataset.physicsBodies = "2 dynamic marbles + 1 static track";
   stage.dataset.physicsColliderCount = String(physicalColliderCount);
-  stage.dataset.physicsTrackShape = "inward-banked-wide-overlapping-channel-segments";
-  stage.dataset.trackQuality = "vertical-engineering-v3";
+  stage.dataset.physicsTrackShape = "inward-banked-u-channel";
+  stage.dataset.trackQuality = "vertical-engineering-v4-u-channel";
   stage.dataset.trackLength = courseLength.toFixed(1);
   stage.dataset.trackSamples = String(COURSE_SAMPLES);
   stage.dataset.surfaceClearance = SURFACE_CLEARANCE.toFixed(2);
@@ -1241,7 +1252,7 @@ window.addEventListener("beforeunload", () => {
   renderer.dispose();
 });
 
-stage.dataset.trackQuality = "vertical-engineering-v3";
+stage.dataset.trackQuality = "vertical-engineering-v4-u-channel";
 stage.dataset.trackLength = courseLength.toFixed(1);
 stage.dataset.surfaceClearance = SURFACE_CLEARANCE.toFixed(2);
 stage.dataset.previewResolution = PREVIEW_WIDTH + "x" + PREVIEW_HEIGHT;

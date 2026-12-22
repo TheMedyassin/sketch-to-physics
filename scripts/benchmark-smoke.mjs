@@ -975,7 +975,7 @@ try {
     trackSamples: Number(element.dataset.trackSamples),
     surfaceClearance: Number(element.dataset.surfaceClearance)
   }));
-  if (courseDiagnostics.quality !== "vertical-engineering-v3"
+  if (courseDiagnostics.quality !== "vertical-engineering-v4-u-channel"
     || courseDiagnostics.physicsEngine !== "Rapier"
     || !courseDiagnostics.physicsBodies?.includes("2 dynamic marbles")
     || courseDiagnostics.trackLength < 400
