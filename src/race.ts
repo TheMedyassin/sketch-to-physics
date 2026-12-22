@@ -526,40 +526,62 @@ overheadBeams.instanceMatrix.needsUpdate = true;
 overheadBeams.computeBoundingSphere();
 scene.add(overheadBeams);
 
-function addGate(progress: number, label: "START" | "LOOP" | "HELIX" | "DROP" | "FINISH"): void {
-  const point = route.getPointAt(progress);
-  const tangent = route.getTangentAt(progress).normalize();
-  const gate = new THREE.Group();
-  gate.position.copy(point);
-  gate.quaternion.setFromUnitVectors(worldAxisZ, tangent);
+const gateDefinitions: Array<{ progress: number; label: "START" | "LOOP" | "HELIX" | "DROP" | "FINISH" }> = [
+  { progress: 0.012, label: "START" },
+  { progress: 0.22, label: "LOOP" },
+  { progress: 0.49, label: "HELIX" },
+  { progress: 0.79, label: "DROP" },
+  { progress: 0.985, label: "FINISH" }
+];
 
-  const upright = new THREE.BoxGeometry(0.16, 3.2, 0.18);
-  const crossbar = new THREE.BoxGeometry(4.35, 0.18, 0.2);
-  const left = new THREE.Mesh(upright, darkSteel);
-  const right = new THREE.Mesh(upright, darkSteel);
-  const top = new THREE.Mesh(crossbar, darkSteel);
-  left.position.set(-2.0, 1.55, 0);
-  right.position.set(2.0, 1.55, 0);
-  top.position.set(0, 3.14, 0);
-  gate.add(left, right, top);
+// Instancing all portal components turns twenty individual draws into two.
+const gateFrames = new THREE.InstancedMesh(
+  new THREE.BoxGeometry(1, 1, 1),
+  darkSteel,
+  gateDefinitions.length * 3
+);
+const gateSignals = new THREE.InstancedMesh(
+  new THREE.BoxGeometry(1, 1, 1),
+  warmSteel,
+  gateDefinitions.length
+);
+let gateFrameIndex = 0;
+const gateLocalOffset = new THREE.Vector3();
+for (let gateIndex = 0; gateIndex < gateDefinitions.length; gateIndex += 1) {
+  const definition = gateDefinitions[gateIndex]!;
+  const point = route.getPointAt(definition.progress);
+  const tangent = route.getTangentAt(definition.progress).normalize();
+  const orientation = new THREE.Quaternion().setFromUnitVectors(worldAxisZ, tangent);
 
-  const signal = new THREE.Mesh(
-    new THREE.BoxGeometry(0.7, 0.09, 0.12),
-    label === "START" ? warmSteel : accentMaterial
-  );
-  signal.position.set(0, 3.25, 0.16);
-  gate.add(signal);
-  scene.add(gate);
+  for (const part of [
+    { x: -2.0, y: 1.55, z: 0, sx: 0.16, sy: 3.2, sz: 0.18 },
+    { x: 2.0, y: 1.55, z: 0, sx: 0.16, sy: 3.2, sz: 0.18 },
+    { x: 0, y: 3.14, z: 0, sx: 4.35, sy: 0.18, sz: 0.2 }
+  ]) {
+    gateLocalOffset.set(part.x, part.y, part.z).applyQuaternion(orientation);
+    dummy.position.copy(point).add(gateLocalOffset);
+    dummy.quaternion.copy(orientation);
+    dummy.scale.set(part.sx, part.sy, part.sz);
+    dummy.updateMatrix();
+    gateFrames.setMatrixAt(gateFrameIndex++, dummy.matrix);
+  }
+
+  gateLocalOffset.set(0, 3.25, 0.16).applyQuaternion(orientation);
+  dummy.position.copy(point).add(gateLocalOffset);
+  dummy.quaternion.copy(orientation);
+  dummy.scale.set(0.7, 0.09, 0.12);
+  dummy.updateMatrix();
+  gateSignals.setMatrixAt(gateIndex, dummy.matrix);
 }
-addGate(0.012, "START");
-addGate(0.22, "LOOP");
-addGate(0.49, "HELIX");
-addGate(0.79, "DROP");
-addGate(0.985, "FINISH");
+gateFrames.instanceMatrix.needsUpdate = true;
+gateSignals.instanceMatrix.needsUpdate = true;
+gateFrames.computeBoundingSphere();
+gateSignals.computeBoundingSphere();
+scene.add(gateFrames, gateSignals);
 
 // The broad, machined funnel is the visual payoff at the end of the spiral.
 const funnel = new THREE.Mesh(
-  new THREE.CylinderGeometry(10.5, 1.35, 8.5, 96, 1, true),
+  new THREE.CylinderGeometry(15.0, 1.35, 8.7, 96, 1, true),
   new THREE.MeshPhysicalMaterial({
     color: "#89979a",
     metalness: 0.9,
@@ -573,11 +595,11 @@ funnel.castShadow = false;
 scene.add(funnel);
 
 const funnelRim = new THREE.Mesh(
-  new THREE.TorusGeometry(10.5, 0.16, 14, 112),
+  new THREE.TorusGeometry(15.0, 0.16, 14, 112),
   warmSteel
 );
 funnelRim.rotation.x = Math.PI / 2;
-funnelRim.position.set(0, -5.75, -165);
+funnelRim.position.set(0, -5.65, -165);
 scene.add(funnelRim);
 
 const drainRim = new THREE.Mesh(
