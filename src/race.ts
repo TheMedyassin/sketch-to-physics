@@ -225,14 +225,14 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   // not on the nearly level staging stretch that caused the old simulation
   // to settle before reaching the first stunt.
   appendSpline(points, [
-    [0, 58, 14], [0, 55, 8], [0, 50, 1], [-2, 45, -7],
-    [3, 39, -14], [0, 33, -21], [0, 31, -23], [0, 30, -24], [0, 30, -25]
+    [0, 58, 14], [0, 55, 8], [0, 50, 1], [0, 45, -7],
+    [0, 39, -14], [0, 33, -21], [0, 31, -23], [0, 30, -24], [0, 30, -25]
   ], 108);
 
   // The incoming ramp now finishes exactly at the bottom of the loop.
   // Match position and tangent to avoid a 4-unit gap at the loop entrance.
-  const loopRadius = 5.5;
-  const loopCentreY = 35.5;
+  const loopRadius = 6.5;
+  const loopCentreY = 36.5;
   const loopCentreZ = -25;
   appendParametric(points, 180, (t) => {
     const angle = Math.PI * 2 * t;
@@ -346,7 +346,7 @@ function buildLaneCurve(sign: number): THREE.CatmullRomCurve3 {
   for (let i = 0; i <= SAMPLE_COUNT; i += 1) {
     const t = i / SAMPLE_COUNT;
     const point = centreCurve.getPointAt(t);
-    const offset = sign * 1.05;
+    const offset = sign * 1.25;
     point.addScaledVector(centreFrames.sides[i]!, offset);
     points.push(point);
   }
@@ -375,13 +375,14 @@ type ChannelBuild = { geometry: THREE.BufferGeometry; samples: THREE.Vector3[] }
 function buildChannel(curve: THREE.CatmullRomCurve3): ChannelBuild {
   const segments = TRACK_SEGMENTS;
   const frames = computeTransportedFrames(curve, segments);
-  // Narrow, deep machined channels: enough floor width for a 0.72-unit
-  // marble, with raised retaining walls and a visible gap between race lanes.
+  // Deep, wide machined gutters: the 1.04-unit rolling floor leaves room
+  // around a 0.72-unit marble, while 0.78-unit retaining walls keep fast
+  // racers captured through steep loops and lateral transitions.
   const profile: Array<[number, number]> = [
-    [-0.64, -0.22], [-0.72, 0.14], [-0.61, 0.48], [-0.46, 0.50],
-    [-0.42, 0.12], [0.42, 0.12], [0.46, 0.50], [0.61, 0.48],
-    [0.72, 0.14], [0.64, -0.22], [0.49, -0.30], [0.42, -0.08],
-    [-0.42, -0.08], [-0.49, -0.30]
+    [-0.82, -0.25], [-0.90, 0.46], [-0.78, 0.82], [-0.62, 0.88],
+    [-0.52, 0.12], [0.52, 0.12], [0.62, 0.88], [0.78, 0.82],
+    [0.90, 0.46], [0.82, -0.25], [0.62, -0.36], [0.52, -0.08],
+    [-0.52, -0.08], [-0.62, -0.36]
   ];
   const positions: number[] = [];
   const indices: number[] = [];
@@ -547,11 +548,11 @@ dropGlass.receiveShadow = true;
 scene.add(dropGlass);
 
 const loopBrace = new THREE.Mesh(
-  new THREE.TorusGeometry(5.75, 0.085, 12, 180),
+  new THREE.TorusGeometry(6.75, 0.085, 12, 200),
   darkSteel
 );
 loopBrace.rotation.y = Math.PI / 2;
-loopBrace.position.set(0, 35.5, -25);
+loopBrace.position.set(0, 36.5, -25);
 loopBrace.castShadow = true;
 scene.add(loopBrace);
 
@@ -819,14 +820,9 @@ async function createPhysics(): Promise<void> {
     if (!indexArray) throw new Error("The race channel collision mesh has no triangle indices.");
     const vertices = new Float32Array(positionArray);
     const indices = new Uint32Array(Array.from(indexArray));
-    // The channel surface is a long stitched triangle mesh. Correct internal-edge
-    // contact normals on both sides so adjacent tessellation seams cannot kick
-    // a rolling marble out of the channel at high speed.
-    const colliderDesc = RAPIER.ColliderDesc.trimesh(
-      vertices,
-      indices,
-      RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES_TWO_SIDED
-    )
+    // Keep the channel as a two-sided fixed trimesh. The mesh is finely stitched
+    // and the gutter walls provide containment without requiring oriented faces.
+    const colliderDesc = RAPIER.ColliderDesc.trimesh(vertices, indices)
       .setFriction(0.72)
       .setRestitution(0.018);
     trackColliders.push(physicsWorld.createCollider(colliderDesc, fixedTrackBody));
