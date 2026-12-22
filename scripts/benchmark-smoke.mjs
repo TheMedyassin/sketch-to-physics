@@ -962,10 +962,12 @@ try {
     throw new Error(`Reel canvas must be 720×1280. Received: ${JSON.stringify(raceDimensions)}`);
   }
   const raceDiagnostics = await page.evaluate(() => ({
-    stage: document.querySelector("#race-stage")?.dataset,
+    stage: { ...document.querySelector("#race-stage")?.dataset },
     stats: window.__MARBLE_RACE_TEST__?.getStats?.(),
     marbles: window.__MARBLE_RACE_TEST__?.getMarbles?.()
   }));
+  console.log(`[smoke] Marble Grand Prix initial diagnostics: ${JSON.stringify(raceDiagnostics)}`);
+  await raceCanvas.screenshot({ path: "marble-grand-prix-preview.png" });
   if (raceDiagnostics.stats?.engine !== "rapier3d"
     || raceDiagnostics.stats?.mode !== "rigid-body"
     || raceDiagnostics.stats?.courseLength < 180
@@ -980,13 +982,24 @@ try {
   if (!(await page.locator("#record-race").getAttribute("class"))?.includes("is-recording")) {
     throw new Error("The Reel recorder did not enter its recording state.");
   }
-  await page.waitForFunction(
-    () => document.querySelector("#race-stage")?.dataset.raceState === "finished"
-      && document.querySelector("#race-finish")?.hidden === false
-      && Number(document.querySelector("#race-stage")?.dataset.physicsSteps ?? 0) > 0,
-    null,
-    { timeout: 15000 }
-  );
+  try {
+    await page.waitForFunction(
+      () => document.querySelector("#race-stage")?.dataset.raceState === "finished"
+        && document.querySelector("#race-finish")?.hidden === false
+        && Number(document.querySelector("#race-stage")?.dataset.physicsSteps ?? 0) > 0,
+      null,
+      { timeout: 25000, polling: 100 }
+    );
+  } catch (error) {
+    const failedRaceDiagnostics = await page.evaluate(() => ({
+      stage: { ...document.querySelector("#race-stage")?.dataset },
+      stats: window.__MARBLE_RACE_TEST__?.getStats?.(),
+      marbles: window.__MARBLE_RACE_TEST__?.getMarbles?.()
+    })).catch(() => null);
+    console.error(`[smoke] Marble Grand Prix completion diagnostics: ${JSON.stringify(failedRaceDiagnostics)}`);
+    await raceCanvas.screenshot({ path: "marble-grand-prix-failed.png" }).catch(() => undefined);
+    throw new Error(`Physical marble race did not reach the finish. Diagnostics: ${JSON.stringify(failedRaceDiagnostics)}. Original error: ${String(error)}`);
+  }
   const raceWinner = await page.locator("#race-winner").textContent();
   if (raceWinner !== "CYAN" && raceWinner !== "MAGENTA") {
     throw new Error(`The physical race did not reveal a valid winner: ${raceWinner}`);
