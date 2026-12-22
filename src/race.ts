@@ -94,9 +94,9 @@ scene.background = new THREE.Color("#111a20");
 scene.fog = new THREE.FogExp2("#111a20", 0.0022);
 scene.environmentIntensity = 0.8;
 
-const camera = new THREE.PerspectiveCamera(48, WIDTH / HEIGHT, 0.1, 360);
-camera.position.set(28, 54, 26);
-camera.lookAt(0, 26, -44);
+const camera = new THREE.PerspectiveCamera(56, WIDTH / HEIGHT, 0.1, 360);
+camera.position.set(34, 70, 34);
+camera.lookAt(0, 30, -44);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -223,8 +223,8 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   // not on the nearly level staging stretch that caused the old simulation
   // to settle before reaching the first stunt.
   appendSpline(points, [
-    [0, 50, 14], [0, 48, 8], [0, 44, 1], [-2, 40, -7],
-    [3, 37, -14], [0, 33, -21], [0, 31, -23], [0, 30, -24], [0, 30, -25]
+    [0, 58, 14], [0, 55, 8], [0, 50, 1], [-2, 45, -7],
+    [3, 39, -14], [0, 33, -21], [0, 31, -23], [0, 30, -24], [0, 30, -25]
   ], 108);
 
   // The incoming ramp now finishes exactly at the bottom of the loop.
@@ -391,10 +391,9 @@ function buildChannel(curve: THREE.CatmullRomCurve3): ChannelBuild {
     const point = curve.getPointAt(t);
     const normal = frames.ups[i]!;
     const side = frames.sides[i]!;
-    // The channel floor is at -0.08 in this profile. Put the sphere centre
-    // exactly one radius above that real rolling surface, not above the
-    // channel centreline (which leaves the marble visibly floating).
-    samples.push(point.clone().addScaledVector(normal, -0.08 + MARBLE_RADIUS + 0.002));
+    // Keep this geometry helper aligned with the true inner rolling floor
+    // at +0.12, exactly one marble radius below the expected sphere centre.
+    samples.push(point.clone().addScaledVector(normal, 0.12 + MARBLE_RADIUS + 0.002));
     for (const [sideOffset, normalOffset] of profile) {
       const vertex = point.clone()
         .addScaledVector(side, sideOffset)
@@ -629,9 +628,9 @@ for (const z of supportPositions) {
 const launchSupports = new THREE.Group();
 scene.add(launchSupports);
 const launchSupportFrames = [
-  { z: 10, beamY: 47.0 },
-  { z: 0, beamY: 42.2 },
-  { z: -10, beamY: 37.3 }
+  { z: 10, beamY: 55.0 },
+  { z: 0, beamY: 49.5 },
+  { z: -10, beamY: 42.5 }
 ];
 for (const frame of launchSupportFrames) {
   const postTop = frame.beamY;
@@ -1051,18 +1050,18 @@ function updateRace(now: number, delta: number): void {
     // Tight enough to make the complete machine legible in a portrait frame,
     // while retaining the full launch ramp and first major stunt.
     camera.position.lerp(
-      vector(28, 54, 26),
+      vector(34, 70, 34),
       1 - Math.pow(0.012, Math.max(delta, 0.001))
     );
-    camera.lookAt(0, 26, -44);
+    camera.lookAt(0, 30, -44);
   } else {
     const tangent = centreCurve.getTangentAt(THREE.MathUtils.clamp(averageProgress, 0.015, 0.985));
     // Keep the portrait chase camera outside the loop/channel geometry. The
     // previous 10.5-unit offset moved the camera inside the track on tight bends.
     const desiredCamera = midpoint.clone()
-      .addScaledVector(tangent, -18)
-      .add(vector(0, 9, 0));
-    const lookTarget = midpoint.clone().addScaledVector(tangent, 6).add(vector(0, 1.2, 0));
+      .addScaledVector(tangent, -28)
+      .add(vector(0, 14, 0));
+    const lookTarget = midpoint.clone().addScaledVector(tangent, 7).add(vector(0, 2.0, 0));
     camera.position.lerp(desiredCamera, 1 - Math.pow(0.0007, Math.max(delta, 0.001)));
     camera.lookAt(lookTarget);
   }
