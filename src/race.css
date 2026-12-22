@@ -57,3 +57,7 @@ body.race-page{min-height:100vh;background:radial-gradient(ellipse at 78% 22%,#1
 .race-footer a{color:#91a3c5;text-decoration:none}.race-footer a:hover{color:#56e3ff}
 @media(max-width:800px){.race-app{width:min(100% - 32px,520px)}.race-layout{grid-template-columns:1fr;gap:22px;padding:28px 0}.race-copy{text-align:center;margin:0 auto}.race-copy h1{font-size:48px;letter-spacing:-2.8px}.race-subtitle{margin:14px auto 18px;font-size:12px}.race-stats{justify-content:center;gap:24px;padding-top:15px}.race-stats strong{font-size:20px}.race-stage-column{max-width:min(100%,390px)}.race-frame{max-height:none}.race-topbar{height:62px}.race-footer{font-size:7px}.race-live{font-size:8px}}
 @media(max-width:420px){.race-app{width:calc(100% - 22px)}.race-brand{font-size:9px;letter-spacing:.8px}.race-copy h1{font-size:41px}.race-stats{gap:18px}.race-button{padding:0 12px}.race-record-status{font-size:8px}}
+
+.race-button:disabled{opacity:.48;cursor:wait;transform:none;filter:saturate(.55)}
+.race-stage{background:radial-gradient(ellipse at 48% 35%,#16242b 0%,#081116 60%,#04090d 100%)}
+.race-note{color:#80929a}

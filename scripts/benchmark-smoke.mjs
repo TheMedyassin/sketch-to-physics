@@ -939,7 +939,9 @@ try {
   try {
     await page.waitForFunction(
       () => document.querySelector("#race-stage canvas") !== null
-        && ["racing", "finished"].includes(document.querySelector("#race-stage")?.dataset.raceState ?? ""),
+        && document.querySelector("#race-stage")?.dataset.physicsStatus === "ready"
+        && ["countdown", "racing", "finished"].includes(document.querySelector("#race-stage")?.dataset.raceState ?? "")
+        && document.querySelector("#race-stage")?.dataset.trackQuality === "grand-prix-physics-v1",
       null,
       { timeout: 30000, polling: 100 }
     );
@@ -954,22 +956,95 @@ try {
   }
   const raceCanvas = page.locator("#race-stage canvas");
   const raceDimensions = await raceCanvas.evaluate((canvas) => ({ width: canvas.width, height: canvas.height }));
-  if (raceDimensions.width !== 720 || raceDimensions.height !== 1280) {
-    throw new Error(`Reel canvas must be 720×1280. Received: ${JSON.stringify(raceDimensions)}`);
+  if (raceDimensions.width !== 540 || raceDimensions.height !== 960) {
+    throw new Error(`Preview canvas must use the responsive 540×960 profile. Received: ${JSON.stringify(raceDimensions)}`);
   }
+
+  const initialRaceProbe = await page.evaluate(() => window.__MARBLE_RACE_TEST__?.getState() ?? null);
+  if (!initialRaceProbe || !initialRaceProbe.physicsReady
+    || initialRaceProbe.trackVersion !== "grand-prix-physics-v1"
+    || initialRaceProbe.trackLength < 300
+    || initialRaceProbe.collisionTriangles < 10000
+    || initialRaceProbe.marbles.length !== 2
+    || initialRaceProbe.previewWidth !== 540
+    || initialRaceProbe.previewHeight !== 960
+    || initialRaceProbe.captureWidth !== 720
+    || initialRaceProbe.captureHeight !== 1280) {
+    throw new Error(`The new course/physics world did not initialise as expected: ${JSON.stringify(initialRaceProbe)}`);
+  }
+  if (initialRaceProbe.recordingCompositeFrames !== 0) {
+    throw new Error("The recording compositor should not copy frames while recording is idle.");
+  }
+  await delay(450);
+  const idleRaceProbe = await page.evaluate(() => window.__MARBLE_RACE_TEST__?.getState() ?? null);
+  if (!idleRaceProbe || idleRaceProbe.recordingCompositeFrames !== 0) {
+    throw new Error("Idle gameplay is still performing unnecessary recording-canvas copies.");
+  }
+  if (idleRaceProbe.drawCalls > 80) {
+    throw new Error(`The instanced race scene exceeded its draw-call budget: ${idleRaceProbe.drawCalls}`);
+  }
+  await page.waitForFunction(
+    () => {
+      const state = window.__MARBLE_RACE_TEST__?.getState();
+      return state?.state === "finished"
+        || state?.marbles.some((marble) => marble.progress > 0.015 || marble.speed > 0.5) === true;
+    },
+    null,
+    { timeout: 12000, polling: 100 }
+  );
+  const movingRaceProbe = await page.evaluate(() => window.__MARBLE_RACE_TEST__?.getState() ?? null);
+  if (!movingRaceProbe || !movingRaceProbe.marbles.some((marble) => marble.progress > 0.015 || marble.speed > 0.5)
+    && movingRaceProbe.state !== "finished") {
+    throw new Error(`The Jolt marbles did not begin moving under gravity: ${JSON.stringify(movingRaceProbe?.marbles)}`);
+  }
+  const offTrackMarbles = movingRaceProbe.marbles.filter((marble) => marble.distanceToPath > 1.22);
+  if (offTrackMarbles.length > 0) {
+    throw new Error(`A marble is intersecting or escaping the physical tube boundary: ${JSON.stringify(offTrackMarbles)}`);
+  }
+
+  try {
+    await page.waitForFunction(
+      () => document.querySelector("#race-stage")?.dataset.raceState === "finished"
+        && document.querySelector("#race-finish")?.hidden === false,
+      null,
+      { timeout: 45000, polling: 100 }
+    );
+  } catch (error) {
+    const raceDiagnostics = await page.evaluate(() => window.__MARBLE_RACE_TEST__?.getState() ?? null);
+    throw new Error(`The physical marble race did not reach its finish. Diagnostics: ${JSON.stringify(raceDiagnostics)}. Original error: ${String(error)}`);
+  }
+  const raceWinner = await page.locator("#race-winner").textContent();
+  if (raceWinner !== "CYAN" && raceWinner !== "MAGENTA") {
+    throw new Error(`The race did not reveal a valid winner after the finish: ${raceWinner}`);
+  }
+  const finishedRaceProbe = await page.evaluate(() => window.__MARBLE_RACE_TEST__?.getState() ?? null);
+  const winningMarble = finishedRaceProbe?.marbles.find((marble) => marble.color === raceWinner);
+  if (!winningMarble || winningMarble.progress < 0.985) {
+    throw new Error(`The revealed winner did not physically reach the final section: ${JSON.stringify(finishedRaceProbe)}`);
+  }
+
+  // Validate the recorder after the physics race is complete. Capturing at
+  // 720×1280 during the race would throttle SwiftShader and distort physics
+  // timing in this software-rendered CI environment.
   await page.locator("#record-race").click();
   if (!(await page.locator("#record-race").getAttribute("class"))?.includes("is-recording")) {
     throw new Error("The Reel recorder did not enter its recording state.");
   }
+  const activeCaptureDimensions = await raceCanvas.evaluate((canvas) => ({
+    width: canvas.width,
+    height: canvas.height
+  }));
+  if (activeCaptureDimensions.width !== 720 || activeCaptureDimensions.height !== 1280) {
+    throw new Error(`Recording must switch to 720×1280. Received: ${JSON.stringify(activeCaptureDimensions)}`);
+  }
   await page.waitForFunction(
-    () => document.querySelector("#race-stage")?.dataset.raceState === "finished"
-      && document.querySelector("#race-finish")?.hidden === false,
+    () => (window.__MARBLE_RACE_TEST__?.getState()?.recordingCompositeFrames ?? 0) >= 2,
     null,
-    { timeout: 15000 }
+    { timeout: 8000, polling: 100 }
   );
-  const raceWinner = await page.locator("#race-winner").textContent();
-  if (raceWinner !== "CYAN" && raceWinner !== "MAGENTA") {
-    throw new Error(`The race did not reveal a valid winner after the finish: ${raceWinner}`);
+  const activeRecordingProbe = await page.evaluate(() => window.__MARBLE_RACE_TEST__?.getState() ?? null);
+  if (!activeRecordingProbe || activeRecordingProbe.recordingCompositeFrames < 2) {
+    throw new Error("The 9:16 recording compositor did not capture active race frames.");
   }
   const [raceDownload] = await Promise.all([
     page.waitForEvent("download", { timeout: 10000 }),
