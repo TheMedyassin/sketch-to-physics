@@ -842,10 +842,96 @@ try {
     { timeout: 5000 }
   );
 
+  // Browser-local experiment saving must survive a full reload and recreate
+  // the scene's actual Jolt bodies, not only restore a cached render snapshot.
+  await page.locator("#add-box").click();
+  await page.mouse.move(centerX + 65, centerY + 55);
+  await page.mouse.click(centerX + 65, centerY + 55);
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "1 object"
+      && document.querySelector("#viewport canvas")?.dataset.selectedBody,
+    null,
+    { timeout: 5000 }
+  );
+  await page.locator("#position-x").fill("2.25");
+  await page.locator("#position-x").press("Tab");
+  await page.locator("#physics-friction").fill("0.33");
+  await page.locator("#physics-friction").press("Tab");
+  await page.locator("#experiment-name").fill("Browser persistence check");
+  await page.locator("#save-experiment").click();
+
+  const savedExperimentId = await page.locator("#experiment-select").evaluate((select) => {
+    const options = Array.from((select).options);
+    return options.find((option) => option.textContent?.startsWith("Browser persistence check"))?.value ?? null;
+  });
+  if (!savedExperimentId || await page.locator("#experiments-count").textContent() !== "1 / 20 saved") {
+    throw new Error("Saving a named experiment did not create one local saved record.");
+  }
+  let persistedBodies = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getBodies() ?? []);
+  if (persistedBodies.length !== 1
+    || Math.abs(persistedBodies[0].position[0] - 2.25) > 0.01
+    || Math.abs(persistedBodies[0].friction - 0.33) > 0.01) {
+    throw new Error(`Saved experiment did not capture its transform and native material: ${JSON.stringify(persistedBodies)}`);
+  }
+
+  await page.locator("#clear-scene").click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "0 objects",
+    null,
+    { timeout: 5000 }
+  );
+  await page.locator("#load-experiment").click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "1 object",
+    null,
+    { timeout: 5000 }
+  );
+  persistedBodies = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getBodies() ?? []);
+  if (persistedBodies.length !== 1
+    || Math.abs(persistedBodies[0].position[0] - 2.25) > 0.01
+    || Math.abs(persistedBodies[0].friction - 0.33) > 0.01) {
+    throw new Error("Loading a saved experiment did not restore native Jolt transforms and materials.");
+  }
+
+  await page.reload();
+  await page.waitForFunction(
+    () => {
+      const addButton = document.querySelector("#add-box");
+      return addButton !== null && !addButton.disabled;
+    },
+    null,
+    { timeout: 10000 }
+  );
+  if (await page.locator("#experiments-count").textContent() !== "1 / 20 saved") {
+    throw new Error("The saved experiment was not present after a full page reload.");
+  }
+  await page.locator("#experiment-select").selectOption(savedExperimentId);
+  await page.locator("#load-experiment").click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "1 object",
+    null,
+    { timeout: 5000 }
+  );
+  persistedBodies = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getBodies() ?? []);
+  if (persistedBodies.length !== 1
+    || Math.abs(persistedBodies[0].position[0] - 2.25) > 0.01
+    || Math.abs(persistedBodies[0].friction - 0.33) > 0.01) {
+    throw new Error("Reloading and loading the saved experiment did not restore the same native scene.");
+  }
+
+  await page.locator("#delete-experiment").click();
+  if (await page.locator("#experiments-count").textContent() !== "0 / 20 saved") {
+    throw new Error("Deleting a saved experiment did not remove its local record.");
+  }
+  if (await page.locator("#body-count").textContent() !== "1 object") {
+    throw new Error("Deleting a saved record should not delete the currently open scene.");
+  }
+  console.log("[smoke] Local experiment persistence passed: save, clear, load, reload, reload/load, native Jolt readback and delete.");
+
   if (pageErrors.length > 0) {
     throw new Error(`Browser reported errors in the main workspace:\\n${pageErrors.join("\\n")}`);
   }
-  console.log("[smoke] Main workspace passed: editor history, object placement, transforms, deletion, clear, simulation, static platforms and ramps.");
+  console.log("[smoke] Main workspace passed: editor history, local saving, object placement, transforms, deletion, clear, simulation, static platforms and ramps.");
 
 } finally {
   // Stop the browser process and preview server even if an assertion fails.
