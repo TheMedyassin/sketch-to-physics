@@ -997,6 +997,10 @@ try {
     && movingRaceProbe.state !== "finished") {
     throw new Error(`The Jolt marbles did not begin moving under gravity: ${JSON.stringify(movingRaceProbe?.marbles)}`);
   }
+  const offTrackMarbles = movingRaceProbe.marbles.filter((marble) => marble.distanceToPath > 1.22);
+  if (offTrackMarbles.length > 0) {
+    throw new Error(`A marble is intersecting or escaping the physical tube boundary: ${JSON.stringify(offTrackMarbles)}`);
+  }
 
   try {
     await page.waitForFunction(
