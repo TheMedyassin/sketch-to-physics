@@ -38,7 +38,7 @@
         <div class="editor-layout">
         <section class="viewport-panel" aria-label="3D workspace">
           <div class="viewport-heading">
-            <span class="viewport-title">Untitled experiment</span>
+            <span class="viewport-title" id="experiment-title">Untitled experiment</span>
             <span class="viewport-hint">LEFT-CLICK PLACE / SELECT · RIGHT-DRAG ORBIT · MIDDLE-DRAG PAN · WHEEL ZOOM</span>
           </div>
           <div class="viewport-toolbar" role="toolbar" aria-label="Experiment tools">
@@ -76,6 +76,29 @@
             <span><span class="footer-indicator"></span><span id="scene-status">Preparing physics world…</span></span>
             <span id="body-count">0 objects</span>
           </div>
+          <section class="experiment-library" aria-labelledby="experiment-library-title">
+            <div class="experiment-library-heading">
+              <div>
+                <h2 id="experiment-library-title">Saved experiments</h2>
+                <span id="experiments-count">0 / 20 saved</span>
+              </div>
+              <p>Stored locally in this browser.</p>
+            </div>
+            <div class="experiment-library-row">
+              <label class="experiment-control-label" for="experiment-name">EXPERIMENT NAME</label>
+              <input id="experiment-name" type="text" maxlength="40" autocomplete="off" placeholder="e.g. Ramp test" aria-label="Experiment name" />
+              <button class="tool-button primary" id="save-experiment" type="button" disabled>Save</button>
+            </div>
+            <div class="experiment-library-row experiment-load-row">
+              <label class="experiment-control-label" for="experiment-select">SAVED IN THIS BROWSER</label>
+              <select id="experiment-select" aria-label="Choose a saved experiment">
+                <option value="">No saved experiments</option>
+              </select>
+              <button class="tool-button" id="load-experiment" type="button" disabled>Load</button>
+              <button class="tool-button" id="delete-experiment" type="button" disabled>Delete</button>
+            </div>
+            <p id="experiment-status" class="experiment-status" role="status" aria-live="polite">Your experiments stay on this device.</p>
+          </section>
         </section>
         <aside class="inspector-panel" aria-labelledby="inspector-title">
           <header class="inspector-heading">
