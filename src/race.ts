@@ -228,9 +228,10 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   // the loop. The earlier bottom-entry ramp crossed the loop's own return arc.
   appendSpline(points, [
     [0, 62, 14], [0, 60, 8], [0, 57, 1], [0, 53, -7],
-    [0, 49, -14], [0, 43, -19], [0, 37, -23],
-    [0, 32, -25], [0, 29, -26], [0, 28.5, -26.5]
-  ], 160);
+    [0, 49, -14], [0, 44, -19], [0, 39, -22.5],
+    [0, 35, -24], [0, 32, -24.8], [0, 30, -25.2],
+    [0, 29, -25.6], [0, 28.6, -26], [0, 28.5, -26.5]
+  ], 190);
 
   const loopRadius = 6;
   const loopCentreY = 34.5;
@@ -877,51 +878,50 @@ async function createPhysics(): Promise<void> {
   // both inside edges. This preserves true Rapier contact without relying on
   // one-sided triangle edges at tight loop and helix transitions.
   const frameSamples = computeTransportedFrames(centreCurve, COLLISION_SEGMENTS * 2);
-  laneSigns.forEach((laneSign) => {
-    for (let i = 0; i < COLLISION_SEGMENTS; i += 1) {
-      const t0 = i / COLLISION_SEGMENTS;
-      const t1 = (i + 1) / COLLISION_SEGMENTS;
-      const start = centreCurve.getPointAt(t0)
-        .addScaledVector(frameSamples.sides[i * 2]!, laneSign * 1.25);
-      const end = centreCurve.getPointAt(t1)
-        .addScaledVector(frameSamples.sides[(i + 1) * 2]!, laneSign * 1.25);
-      const centre = start.clone().add(end).multiplyScalar(0.5);
-      const segmentLength = start.distanceTo(end);
-      const halfLength = segmentLength * 0.56;
-      const frameIndex = i * 2 + 1;
-      const tangent = frameSamples.tangents[frameIndex]!;
-      const side = frameSamples.sides[frameIndex]!;
-      const up = frameSamples.ups[frameIndex]!;
+  for (let i = 0; i < COLLISION_SEGMENTS; i += 1) {
+    const t0 = i / COLLISION_SEGMENTS;
+    const t1 = (i + 1) / COLLISION_SEGMENTS;
+    const start = centreCurve.getPointAt(t0);
+    const end = centreCurve.getPointAt(t1);
+    const centre = start.clone().add(end).multiplyScalar(0.5);
+    const segmentLength = start.distanceTo(end);
+    const halfLength = segmentLength * 0.56;
+    const frameIndex = i * 2 + 1;
+    const tangent = frameSamples.tangents[frameIndex]!;
+    const side = frameSamples.sides[frameIndex]!;
+    const up = frameSamples.ups[frameIndex]!;
 
-      // Box local Z is opposite the curve tangent to keep its basis right-handed;
-      // because the box is symmetric along Z, its collision footprint is unchanged.
-      const floorRotation = new THREE.Quaternion().setFromRotationMatrix(
-        new THREE.Matrix4().makeBasis(side, up, tangent.clone().negate())
-      );
-      const floorCentre = centre.clone().addScaledVector(up, 0.02);
-      const floorCollider = RAPIER.ColliderDesc.cuboid(0.61, 0.10, halfLength)
-        .setFriction(0.32)
-        .setRestitution(0.015)
-        .setTranslation(floorCentre.x, floorCentre.y, floorCentre.z)
-        .setRotation({
-          x: floorRotation.x,
-          y: floorRotation.y,
-          z: floorRotation.z,
-          w: floorRotation.w
-        });
-      trackColliders.push(physicsWorld.createCollider(floorCollider, fixedTrackBody));
+    // One wide, continuous floor supports both parallel lanes. The inner guide
+    // rails separate the channels, while sharing this foundation removes
+    // lane-specific collider seams and keeps each marble on the same surface.
+    const floorRotation = new THREE.Quaternion().setFromRotationMatrix(
+      new THREE.Matrix4().makeBasis(side, up, tangent.clone().negate())
+    );
+    const floorCentre = centre.clone().addScaledVector(up, 0.02);
+    const floorCollider = RAPIER.ColliderDesc.cuboid(2.10, 0.10, halfLength)
+      .setFriction(0.16)
+      .setRestitution(0.012)
+      .setTranslation(floorCentre.x, floorCentre.y, floorCentre.z)
+      .setRotation({
+        x: floorRotation.x,
+        y: floorRotation.y,
+        z: floorRotation.z,
+        w: floorRotation.w
+      });
+    trackColliders.push(physicsWorld.createCollider(floorCollider, fixedTrackBody));
 
-      const railRotation = new THREE.Quaternion().setFromUnitVectors(
-        vector(0, 1, 0),
-        tangent
-      );
-      for (const sign of [-1, 1]) {
+    const railRotation = new THREE.Quaternion().setFromUnitVectors(
+      vector(0, 1, 0),
+      tangent
+    );
+    for (const laneSign of laneSigns) {
+      for (const edgeSign of [-1, 1]) {
         const railCentre = centre.clone()
-          .addScaledVector(side, sign * 0.72)
+          .addScaledVector(side, laneSign * 1.25 + edgeSign * 0.72)
           .addScaledVector(up, 0.80);
         const railCollider = RAPIER.ColliderDesc.capsule(halfLength, 0.18)
-          .setFriction(0.30)
-          .setRestitution(0.012)
+          .setFriction(0.12)
+          .setRestitution(0.01)
           .setTranslation(railCentre.x, railCentre.y, railCentre.z)
           .setRotation({
             x: railRotation.x,
@@ -932,7 +932,7 @@ async function createPhysics(): Promise<void> {
         trackColliders.push(physicsWorld.createCollider(railCollider, fixedTrackBody));
       }
     }
-  });
+  }
 
   const bowlPositions = funnelGeometry.getAttribute("position").array as Float32Array;
   const bowlIndices = funnelGeometry.index?.array;
