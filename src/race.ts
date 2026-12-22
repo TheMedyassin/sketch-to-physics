@@ -122,6 +122,37 @@ const pinkMaterial = new THREE.MeshStandardMaterial({ color: "#ff6ca8", metalnes
 const dividerMaterial = new THREE.MeshStandardMaterial({ color: "#9b8cff", metalness: 0.65, roughness: 0.25, emissive: "#594aff", emissiveIntensity: 1.5 });
 const goldMaterial = new THREE.MeshStandardMaterial({ color: "#f8c76b", metalness: 0.78, roughness: 0.22, emissive: "#b97824", emissiveIntensity: 0.7 });
 
+// Custom animated lane shaders add travelling energy pulses to the track surface.
+function createEnergyShader(color: string): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color(color) } },
+    vertexShader: \`
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    \`,
+    fragmentShader: \`
+      uniform float uTime;
+      uniform vec3 uColor;
+      varying vec2 vUv;
+      void main() {
+        float pulse = 0.5 + 0.5 * sin(vUv.y * 110.0 - uTime * 5.0);
+        float dash = smoothstep(0.15, 0.48, sin(vUv.y * 24.0 - uTime * 2.0) * 0.5 + 0.5);
+        float glow = 0.5 + pulse * 0.55 + dash * 0.35;
+        gl_FragColor = vec4(uColor * glow, 0.88);
+      }
+    \`,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+}
+const cyanEnergy = createEnergyShader("#39dfff");
+const pinkEnergy = createEnergyShader("#ff4b9b");
+
+
 function makeRibbon(curve: THREE.Curve<THREE.Vector3>, width: number, segments = 420): THREE.Mesh {
   const positions: number[] = [];
   const indices: number[] = [];
@@ -152,10 +183,10 @@ const outerLeft = createOffsetCurve(-3.62);
 const outerRight = createOffsetCurve(3.62);
 track.add(new THREE.Mesh(new THREE.TubeGeometry(outerLeft, 480, 0.19, 12, false), edgeMaterial));
 track.add(new THREE.Mesh(new THREE.TubeGeometry(outerRight, 480, 0.19, 12, false), edgeMaterial));
-track.add(new THREE.Mesh(new THREE.TubeGeometry(createOffsetCurve(-3.35), 480, 0.055, 8, false), cyanMaterial));
-track.add(new THREE.Mesh(new THREE.TubeGeometry(createOffsetCurve(3.35), 480, 0.055, 8, false), pinkMaterial));
-track.add(new THREE.Mesh(new THREE.TubeGeometry(laneCurves[0], 520, 0.045, 8, false), cyanMaterial));
-track.add(new THREE.Mesh(new THREE.TubeGeometry(laneCurves[1], 520, 0.045, 8, false), pinkMaterial));
+track.add(new THREE.Mesh(new THREE.TubeGeometry(createOffsetCurve(-3.35), 480, 0.07, 8, false), cyanEnergy));
+track.add(new THREE.Mesh(new THREE.TubeGeometry(createOffsetCurve(3.35), 480, 0.07, 8, false), pinkEnergy));
+track.add(new THREE.Mesh(new THREE.TubeGeometry(laneCurves[0], 520, 0.06, 8, false), cyanEnergy));
+track.add(new THREE.Mesh(new THREE.TubeGeometry(laneCurves[1], 520, 0.06, 8, false), pinkEnergy));
 
 function addDividerSegment(start: number, end: number): void {
   const points: THREE.Vector3[] = [];
@@ -421,6 +452,8 @@ function updateRace(now: number, delta: number): void {
   camera.position.lerp(desiredCamera, 1 - Math.pow(0.001, delta));
   camera.lookAt(lookTarget);
   ambientGlow.position.copy(midpoint).add(new THREE.Vector3(0, 9, -5));
+  cyanEnergy.uniforms.uTime.value = now * 0.001;
+  pinkEnergy.uniforms.uTime.value = now * 0.001;
   cyanLight.intensity = 82 + Math.sin(now * 0.003) * 12;
   pinkLight.intensity = 76 + Math.cos(now * 0.0032) * 12;
 }
