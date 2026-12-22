@@ -485,15 +485,24 @@ function updateMarble(marble: Marble, index: number, progress: number, delta: nu
 
 function updateRace(now: number, delta: number): void {
   raceElapsed = Math.max(0, (now - raceStart) / 1000 - 2.1);
-  const activeElapsed = Math.min(raceElapsed, RACE_SECONDS + 1.5);
+  const activeElapsed = Math.min(raceElapsed, RACE_SECONDS + 3.0);
   const base = THREE.MathUtils.clamp(activeElapsed / RACE_SECONDS, 0, 1);
+
+  // Run the final shared-hole sequence as an explicit timeline. This keeps the
+  // winner's lead visible, then releases the trailing marble into the same hole
+  // without relying on accumulated per-frame thresholds.
+  if (winnerDropStart !== null && loserDropStart === null
+    && activeElapsed - winnerDropStart >= 0.72) {
+    loserDropStart = winnerDropStart + 0.72;
+  }
+
   const p0 = marbleProgress(0, activeElapsed);
   const p1 = marbleProgress(1, activeElapsed);
   updateMarble(marbles[0]!, 0, p0, delta, activeElapsed);
   updateMarble(marbles[1]!, 1, p1, delta, activeElapsed);
 
   if (winnerDropStart === null && Math.max(p0, p1) >= 0.996) winnerDropStart = activeElapsed;
-  if (winnerDropStart !== null && loserDropStart !== null && activeElapsed - loserDropStart > 0.72) {
+  if (winnerDropStart !== null && loserDropStart !== null && activeElapsed - loserDropStart >= 0.82) {
     raceFinished = true;
     stage.dataset.raceState = "finished";
     marbles[0]!.group.visible = false;
