@@ -95,8 +95,8 @@ scene.fog = new THREE.FogExp2("#111a20", 0.0022);
 scene.environmentIntensity = 0.8;
 
 const camera = new THREE.PerspectiveCamera(43, WIDTH / HEIGHT, 0.1, 360);
-camera.position.set(40, 35, 62);
-camera.lookAt(0, 20, -48);
+camera.position.set(28, 54, 26);
+camera.lookAt(0, 26, -44);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -923,14 +923,8 @@ function resetRace(): void {
     stage.dataset.raceState = "racing";
     phaseLabel.textContent = "THE DESCENT";
     recordStatus.textContent = "Physical race running · record the 9:16 canvas";
-    laneCurves.forEach((curve, index) => {
-      const tangent = curve.getTangentAt(0.015);
-      marbleBodies[index]!.setLinvel({
-        x: tangent.x * 0.35,
-        y: tangent.y * 0.35,
-        z: tangent.z * 0.35
-      }, true);
-    });
+    // Release from rest. The launch ramp's slope and gravity provide all
+    // acceleration; do not inject a scripted starting velocity.
   }, releaseDelay));
 }
 
@@ -1046,11 +1040,13 @@ function updateRace(now: number, delta: number): void {
   if (!raceRunning && !raceFinished) {
     // Give viewers a readable establishing view of the complete machine before
     // the countdown releases the marbles into the course.
+    // Tight enough to make the complete machine legible in a portrait frame,
+    // while retaining the full launch ramp and first major stunt.
     camera.position.lerp(
-      vector(34, 62, 78),
+      vector(28, 54, 26),
       1 - Math.pow(0.012, Math.max(delta, 0.001))
     );
-    camera.lookAt(0, 22, -48);
+    camera.lookAt(0, 26, -44);
   } else {
     const tangent = centreCurve.getTangentAt(THREE.MathUtils.clamp(averageProgress, 0.015, 0.985));
     const desiredCamera = midpoint.clone()
