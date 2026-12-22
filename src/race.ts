@@ -236,7 +236,7 @@ function appendHelix(
 function appendSpiralFunnel(
   target: THREE.Vector3[],
   centerX: number,
-  centerY: number,
+  startY: number,
   centerZ: number,
   startRadius: number,
   endRadius: number,
@@ -250,7 +250,7 @@ function appendSpiralFunnel(
     const radius = THREE.MathUtils.lerp(startRadius, endRadius, t);
     target.push(new THREE.Vector3(
       centerX + radius * Math.cos(angle),
-      centerY + verticalDrop * t,
+      startY + verticalDrop * t,
       centerZ + radius * Math.sin(angle)
     ));
   }
@@ -292,7 +292,7 @@ function buildRaceRoute(): THREE.CatmullRomCurve3 {
   ], 55);
 
   // Three descending funnel revolutions narrow to a drain at the centre.
-  appendSpiralFunnel(points, 0, -14, -165, 13, 0.9, 3, -9, 300);
+  appendSpiralFunnel(points, 0, -5, -165, 13, 0.9, 3, -9, 300);
 
   return new THREE.CatmullRomCurve3(points, false, "centripetal", 0.36);
 }
@@ -456,16 +456,14 @@ for (let i = 0; i < supportCount; i += 1) {
   dummy.updateMatrix();
   supportBeams.setMatrixAt(i, dummy.matrix);
 
-  const braceDrop = Math.max(1.4, Math.min(4.2, (point.y - supportFloorY) * 0.32));
-  const braceLeft = leftFoot.clone().lerp(leftTop, 0.72);
-  braceLeft.y = Math.max(supportFloorY + 1.0, point.y - braceDrop);
-  const braceRight = rightFoot.clone().lerp(rightTop, 0.72);
-  braceRight.y = Math.max(supportFloorY + 1.0, point.y - braceDrop);
-  placeCylinderBetween(supportBraces, i * 2, leftFoot, rightTop);
-  placeCylinderBetween(supportBraces, i * 2 + 1, rightFoot, leftTop);
-  // Keep these values referenced while preserving the braced-frame layout.
-  void braceLeft;
-  void braceRight;
+  // Cross-bracing stays below the pipe so it never intersects the marble path.
+  const braceLevel = Math.max(supportFloorY + 1.2, point.y - 4.2);
+  const leftBrace = leftTop.clone();
+  const rightBrace = rightTop.clone();
+  leftBrace.y = braceLevel;
+  rightBrace.y = braceLevel;
+  placeCylinderBetween(supportBraces, i * 2, leftFoot, rightBrace);
+  placeCylinderBetween(supportBraces, i * 2 + 1, rightFoot, leftBrace);
 }
 for (const instanced of [hoops, supportLegs, supportBeams, supportBraces]) {
   instanced.instanceMatrix.needsUpdate = true;
@@ -891,7 +889,7 @@ async function initialiseRace(): Promise<void> {
       const body = physics.createMarble(
         makeStartPosition(i === 0 ? -1 : 1),
         MARBLE_RADIUS,
-        TEST_MODE ? 3.2 : 1
+        TEST_MODE ? 2.5 : 1
       );
       marbles.push({
         body,
