@@ -919,13 +919,11 @@ if (!WebGL.isWebGL2Available()) {
     transformControls.setMode(currentTransformMode);
     transformControls.setSize(0.85);
     scene.add(transformControls.getHelper());
-    transformControls.addEventListener("dragging-changed", (event) => {
-      transformIsDragging = Boolean(event.value);
-      if (transformIsDragging) {
-        suppressCanvasClick = true;
-        pauseSimulation();
-        transformDragSnapshot = captureSceneSnapshot();
-      } else if (currentTransformMode === "scale" && selectedBody && physicsWorld) {
+    // TransformControls emits mouseDown/mouseUp around an actual handle drag.
+    // Capture the pre-drag scene before the first objectChange, then commit one
+    // history item when the drag ends (including the native collider scale update).
+    const finishTransformEdit = () => {
+      if (currentTransformMode === "scale" && selectedBody && physicsWorld) {
         const scale = selectedBody.mesh.scale;
         try {
           physicsWorld.setScale(selectedBody.handle, { x: scale.x, y: scale.y, z: scale.z });
@@ -938,11 +936,35 @@ if (!WebGL.isWebGL2Available()) {
           setSceneStatus("Scale was not applied; the previous size was restored");
         }
       }
+
       if (transformDragSnapshot) {
         recordHistory(transformDragSnapshot);
         transformDragSnapshot = null;
       }
       updateInspector();
+    };
+
+    transformControls.addEventListener("mouseDown", () => {
+      if (selectedBody && physicsWorld) {
+        transformDragSnapshot = captureSceneSnapshot();
+      }
+    });
+    transformControls.addEventListener("mouseUp", finishTransformEdit);
+    transformControls.addEventListener("dragging-changed", (event) => {
+      transformIsDragging = Boolean(event.value);
+      if (transformIsDragging) {
+        suppressCanvasClick = true;
+        pauseSimulation();
+        // Keep this as a fallback for controls versions that report dragging
+        // state without emitting their documented mouseDown event.
+        if (!transformDragSnapshot && selectedBody && physicsWorld) {
+          transformDragSnapshot = captureSceneSnapshot();
+        }
+      } else {
+        // Also finish from dragging-changed for lost/missed mouseUp events.
+        // finishTransformEdit is safe to call twice because it clears the snapshot.
+        finishTransformEdit();
+      }
     });
     transformControls.addEventListener("objectChange", () => {
       if (!physicsWorld || !selectedBody) return;
