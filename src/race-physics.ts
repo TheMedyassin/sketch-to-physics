@@ -154,7 +154,7 @@ export class RacePhysicsWorld {
           this.Jolt.EMotionType_Static,
           0
         );
-        bodySettings.mFriction = 0.22;
+        bodySettings.mFriction = 0.09;
         bodySettings.mRestitution = 0.015;
         bodySettings.mEnhancedInternalEdgeRemoval = true;
         body = this.bodyInterface.CreateBody(bodySettings);
@@ -210,10 +210,10 @@ export class RacePhysicsWorld {
         this.Jolt.EMotionType_Dynamic,
         1
       );
-      bodySettings.mFriction = 0.18;
+      bodySettings.mFriction = 0.09;
       bodySettings.mRestitution = 0.035;
-      bodySettings.mLinearDamping = 0.012;
-      bodySettings.mAngularDamping = 0.008;
+      bodySettings.mLinearDamping = 0.002;
+      bodySettings.mAngularDamping = 0.002;
       bodySettings.mAllowSleeping = false;
       bodySettings.mMotionQuality = this.Jolt.EMotionQuality_LinearCast;
       bodySettings.mEnhancedInternalEdgeRemoval = true;
@@ -255,6 +255,21 @@ export class RacePhysicsWorld {
   readLinearVelocity(handle: RaceBodyHandle): RaceVector3 {
     const velocity = this.getBody(handle).GetLinearVelocity();
     return { x: velocity.GetX(), y: velocity.GetY(), z: velocity.GetZ() };
+  }
+
+  /** Apply the physical start-gate impulse along the launch ramp tangent. */
+  setLinearVelocity(handle: RaceBodyHandle, velocityValue: RaceVector3): void {
+    const body = this.getBody(handle);
+    if (![velocityValue.x, velocityValue.y, velocityValue.z].every(Number.isFinite)) {
+      throw new TypeError("Marble launch velocity must be finite.");
+    }
+    const velocity = new this.Jolt.Vec3(velocityValue.x, velocityValue.y, velocityValue.z);
+    try {
+      this.bodyInterface.SetLinearVelocity(body.GetID(), velocity);
+      body.ResetMotion();
+    } finally {
+      this.Jolt.destroy(velocity);
+    }
   }
 
   setTransform(handle: RaceBodyHandle, positionValue: RaceVector3): void {
