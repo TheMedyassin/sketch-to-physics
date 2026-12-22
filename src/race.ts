@@ -375,7 +375,11 @@ function buildRollingSamples(curve: THREE.CatmullRomCurve3): THREE.Vector3[] {
   return samples;
 }
 
-type ChannelBuild = { geometry: THREE.BufferGeometry; samples: THREE.Vector3[] };
+type ChannelBuild = {
+  geometry: THREE.BufferGeometry;
+  coverGeometry: THREE.BufferGeometry;
+  samples: THREE.Vector3[];
+};
 
 function buildChannel(curve: THREE.CatmullRomCurve3): ChannelBuild {
   const segments = TRACK_SEGMENTS;
@@ -428,7 +432,47 @@ function buildChannel(curve: THREE.CatmullRomCurve3): ChannelBuild {
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
-  return { geometry, samples };
+
+  // A transparent domed roof completes the open gutter into a contained race
+  // tube. Its triangles face inward/downward so the Rapier one-sided trimesh
+  // catches a marble that rises against the glass without relying on teleporting
+  // or a scripted path.
+  const coverProfile: Array<[number, number]> = [
+    [-0.67, 1.38], [-0.58, 1.56], [-0.40, 1.70], [-0.20, 1.78],
+    [0, 1.82], [0.20, 1.78], [0.40, 1.70], [0.58, 1.56], [0.67, 1.38]
+  ];
+  const coverPositions: number[] = [];
+  const coverIndices: number[] = [];
+  const coverCount = coverProfile.length;
+  for (let i = 0; i <= segments; i += 1) {
+    const t = i / segments;
+    const point = curve.getPointAt(t);
+    const normal = frames.ups[i]!;
+    const side = frames.sides[i]!;
+    for (const [sideOffset, normalOffset] of coverProfile) {
+      const vertex = point.clone()
+        .addScaledVector(side, sideOffset)
+        .addScaledVector(normal, normalOffset);
+      coverPositions.push(vertex.x, vertex.y, vertex.z);
+    }
+  }
+  for (let i = 0; i < segments; i += 1) {
+    for (let j = 0; j < coverCount - 1; j += 1) {
+      const a = i * coverCount + j;
+      const b = (i + 1) * coverCount + j;
+      const c = a + 1;
+      const d = b + 1;
+      // tangent × side points inward/downward from the roof surface.
+      coverIndices.push(a, b, c, b, d, c);
+    }
+  }
+  const coverGeometry = new THREE.BufferGeometry();
+  coverGeometry.setAttribute("position", new THREE.Float32BufferAttribute(coverPositions, 3));
+  coverGeometry.setIndex(coverIndices);
+  coverGeometry.computeVertexNormals();
+  coverGeometry.computeBoundingSphere();
+
+  return { geometry, coverGeometry, samples };
 }
 
 const trackGroup = new THREE.Group();
@@ -445,6 +489,12 @@ channelBuilds.forEach((build, index) => {
   surface.receiveShadow = true;
   surface.name = index === 0 ? "Cyan machined race channel" : "Magenta machined race channel";
   trackGroup.add(surface);
+
+  const cover = new THREE.Mesh(build.coverGeometry, glass);
+  cover.name = index === 0 ? "Cyan transparent safety canopy" : "Magenta transparent safety canopy";
+  cover.castShadow = false;
+  cover.receiveShadow = false;
+  trackGroup.add(cover);
 });
 
 function makeEdgeCurve(curve: THREE.CatmullRomCurve3, sign: number): THREE.CatmullRomCurve3 {
@@ -831,6 +881,17 @@ async function createPhysics(): Promise<void> {
       .setFriction(0.28)
       .setRestitution(0.018);
     trackColliders.push(physicsWorld.createCollider(colliderDesc, fixedTrackBody));
+
+    const coverPositions = build.coverGeometry.getAttribute("position").array as Float32Array;
+    const coverIndices = build.coverGeometry.index?.array;
+    if (!coverIndices) throw new Error("The transparent race-tube cover has no triangle indices.");
+    const coverColliderDesc = RAPIER.ColliderDesc.trimesh(
+      new Float32Array(coverPositions),
+      new Uint32Array(Array.from(coverIndices))
+    )
+      .setFriction(0.08)
+      .setRestitution(0.012);
+    trackColliders.push(physicsWorld.createCollider(coverColliderDesc, fixedTrackBody));
   });
 
   const bowlPositions = funnelGeometry.getAttribute("position").array as Float32Array;
