@@ -1,19 +1,21 @@
 import * as THREE from "three";
 import "./race.css";
 
-const stage = document.querySelector<HTMLDivElement>("#race-stage");
-const recordButton = document.querySelector<HTMLButtonElement>("#record-race");
-const raceAgainButton = document.querySelector<HTMLButtonElement>("#race-again");
-const recordStatus = document.querySelector<HTMLSpanElement>("#record-status");
-const progressFill = document.querySelector<HTMLSpanElement>("#race-progress-fill");
-const phaseLabel = document.querySelector<HTMLDivElement>("#race-phase");
-const countdown = document.querySelector<HTMLDivElement>("#race-countdown");
-const finishPanel = document.querySelector<HTMLDivElement>("#race-finish");
-const winnerLabel = document.querySelector<HTMLElement>("#race-winner");
-
-if (!stage || !recordButton || !raceAgainButton || !recordStatus || !progressFill || !phaseLabel || !countdown || !finishPanel || !winnerLabel) {
-  throw new Error("The Marble Grand Prix interface is incomplete.");
+function getRequiredElement<T extends HTMLElement>(selector: string): T {
+  const element = document.querySelector<T>(selector);
+  if (!element) throw new Error(`The Marble Grand Prix element "${selector}" is missing.`);
+  return element;
 }
+
+const stage = getRequiredElement<HTMLDivElement>("#race-stage");
+const recordButton = getRequiredElement<HTMLButtonElement>("#record-race");
+const raceAgainButton = getRequiredElement<HTMLButtonElement>("#race-again");
+const recordStatus = getRequiredElement<HTMLSpanElement>("#record-status");
+const progressFill = getRequiredElement<HTMLSpanElement>("#race-progress-fill");
+const phaseLabel = getRequiredElement<HTMLDivElement>("#race-phase");
+const countdown = getRequiredElement<HTMLDivElement>("#race-countdown");
+const finishPanel = getRequiredElement<HTMLDivElement>("#race-finish");
+const winnerLabel = getRequiredElement<HTMLElement>("#race-winner");
 
 const OUTPUT_WIDTH = 720;
 const OUTPUT_HEIGHT = 1280;
