@@ -224,25 +224,30 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   // A real accelerating launch ramp: the racers begin on a sustained incline,
   // not on the nearly level staging stretch that caused the old simulation
   // to settle before reaching the first stunt.
+  // Approach the loop at its near-side tangent, descending vertically into
+  // the loop. The earlier bottom-entry ramp crossed the loop's own return arc.
   appendSpline(points, [
-    [0, 58, 14], [0, 55, 8], [0, 50, 1], [0, 45, -7],
-    [0, 39, -14], [0, 33, -21], [0, 31, -23], [0, 30, -24], [0, 30, -25]
-  ], 108);
+    [0, 58, 14], [0, 56, 8], [0, 54, 1], [0, 52, -7],
+    [0, 50, -14], [0, 48, -18.5], [0, 45, -18.5],
+    [0, 42, -18.5], [0, 39, -18.5], [0, 36.5, -18.5]
+  ], 128);
 
-  // The incoming ramp now finishes exactly at the bottom of the loop.
-  // Match position and tangent to avoid a 4-unit gap at the loop entrance.
   const loopRadius = 6.5;
   const loopCentreY = 36.5;
   const loopCentreZ = -25;
+  const loopStartAngle = Math.PI * 1.5;
   appendParametric(points, 180, (t) => {
-    const angle = Math.PI * 2 * t;
+    const angle = loopStartAngle + Math.PI * 2 * t;
     return vector(0, loopCentreY - loopRadius * Math.cos(angle), loopCentreZ - loopRadius * Math.sin(angle));
   });
 
+  // The loop returns to its tangent-side entry. Drop below the loop, move
+  // outside its radius, then route underneath it toward the descending helix.
   appendSpline(points, [
-    [0, 30, -25], [0, 29.7, -30], [-1.5, 28.8, -35],
-    [-4, 28, -39], [-8, 26, -47], [-8, 25.5, -54], [-8, 25, -58]
-  ], 120);
+    [0, 36.5, -18.5], [0, 33.5, -18.5], [0, 29, -18.5],
+    [0, 26, -13], [-3, 24.8, -6], [-7, 24, -12],
+    [-8, 24.5, -25], [-8, 25, -42], [-8, 25, -58]
+  ], 160);
 
   const helixRadius = 5;
   const helixCentreX = -3;
