@@ -963,8 +963,8 @@ try {
     width: canvas.width,
     height: canvas.height
   }));
-  if (raceDimensions.width !== 360 || raceDimensions.height !== 640) {
-    throw new Error(`Test-mode live preview must be 360×640 while preserving the 9:16 composition. Received: ${JSON.stringify(raceDimensions)}`);
+  if (raceDimensions.width !== 280 || raceDimensions.height !== 498) {
+    throw new Error(`Test-mode live preview must be 280×498 while preserving the 9:16 composition. Received: ${JSON.stringify(raceDimensions)}`);
   }
 
   const courseDiagnostics = await raceStage.evaluate((element) => ({
@@ -1001,7 +1001,11 @@ try {
     cyanProgress: Number(element.dataset.cyanProgress),
     magentaProgress: Number(element.dataset.magentaProgress),
     cyanTrackDistance: Number(element.dataset.cyanTrackDistance),
-    magentaTrackDistance: Number(element.dataset.magentaTrackDistance)
+    magentaTrackDistance: Number(element.dataset.magentaTrackDistance),
+    cyanSpeed: Number(element.dataset.cyanSpeed),
+    magentaSpeed: Number(element.dataset.magentaSpeed),
+    cyanPosition: JSON.parse(element.dataset.cyanPosition ?? "null"),
+    magentaPosition: JSON.parse(element.dataset.magentaPosition ?? "null")
   }));
   if (raceMotion.physicsTime <= 0
     || raceMotion.cyanProgress <= 0
@@ -1018,12 +1022,27 @@ try {
   if (!(await page.locator("#record-race").getAttribute("class"))?.includes("is-recording")) {
     throw new Error("The Reel recorder did not enter its recording state.");
   }
-  await page.waitForFunction(
-    () => document.querySelector("#race-stage")?.dataset.raceState === "finished"
-      && document.querySelector("#race-finish")?.hidden === false,
-    null,
-    { timeout: 45000, polling: 100 }
-  );
+  try {
+    await page.waitForFunction(
+      () => document.querySelector("#race-stage")?.dataset.raceState === "finished"
+        && document.querySelector("#race-finish")?.hidden === false,
+      null,
+      { timeout: 45000, polling: 100 }
+    );
+  } catch (error) {
+    const diagnostics = await raceStage.evaluate((element) => ({
+      state: element.dataset.raceState,
+      physicsTime: element.dataset.physicsTime,
+      fps: element.dataset.renderFps,
+      marbles: ["cyan", "magenta"].map((color) => ({
+        progress: element.dataset[color + "Progress"],
+        speed: element.dataset[color + "Speed"],
+        position: element.dataset[color + "Position"],
+        trackDistance: element.dataset[color + "TrackDistance"]
+      }))
+    }));
+    throw new Error(`The physical marble race did not reach its finish. Diagnostics: ${JSON.stringify(diagnostics)}. Original error: ${String(error)}`);
+  }
   const raceWinner = await page.locator("#race-winner").textContent();
   if (raceWinner !== "CYAN" && raceWinner !== "MAGENTA") {
     throw new Error(`The physics-driven race did not reveal a valid winner: ${raceWinner}`);

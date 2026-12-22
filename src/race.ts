@@ -27,14 +27,14 @@ const MARBLE_RADIUS = 0.58;
 const SURFACE_CLEARANCE = 0.12;
 const TEST_MODE = new URLSearchParams(window.location.search).get("test") === "1";
 const TEST_TIME_SCALE = TEST_MODE ? 6.5 : 1;
-const MAX_PHYSICS_STEPS_PER_FRAME = 36;
+const MAX_PHYSICS_STEPS_PER_FRAME = TEST_MODE ? 240 : 36;
 
 const renderer = new THREE.WebGLRenderer({
-  antialias: true,
+  antialias: false,
   alpha: false,
   powerPreference: "high-performance"
 });
-const PREVIEW_WIDTH = TEST_MODE ? 360 : 480;
+const PREVIEW_WIDTH = TEST_MODE ? 280 : 480;
 const PREVIEW_HEIGHT = Math.round(PREVIEW_WIDTH * OUTPUT_HEIGHT / OUTPUT_WIDTH);
 renderer.setPixelRatio(1);
 renderer.setSize(PREVIEW_WIDTH, PREVIEW_HEIGHT, false);
@@ -58,8 +58,8 @@ scene.background = new THREE.Color("#090f15");
 scene.fog = new THREE.FogExp2("#090f15", 0.00115);
 scene.environmentIntensity = 0.72;
 
-const camera = new THREE.PerspectiveCamera(46, OUTPUT_WIDTH / OUTPUT_HEIGHT, 0.1, 900);
-camera.position.set(22, 27, -10);
+const camera = new THREE.PerspectiveCamera(54, OUTPUT_WIDTH / OUTPUT_HEIGHT, 0.1, 900);
+camera.position.set(22, 36, -10);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.035).texture;
@@ -107,10 +107,10 @@ function pushPoint(points: THREE.Vector3[], x: number, y: number, z: number): vo
 // a second loop, a glass tunnel and a shrinking spiral funnel.
 function createCourseCurve(): THREE.CatmullRomCurve3 {
   const points: THREE.Vector3[] = [
-    new THREE.Vector3(0, 36, 8),
-    new THREE.Vector3(0, 32, 0),
-    new THREE.Vector3(-3, 24, -15),
-    new THREE.Vector3(-7, 14, -29),
+    new THREE.Vector3(0, 52, 10),
+    new THREE.Vector3(0, 43, 0),
+    new THREE.Vector3(-3, 30, -15),
+    new THREE.Vector3(-7, 16, -29),
     new THREE.Vector3(0, 7.8, -42)
   ];
 
@@ -145,26 +145,26 @@ function createCourseCurve(): THREE.CatmullRomCurve3 {
   }
 
   points.push(
-    new THREE.Vector3(-7, 4, -106),
-    new THREE.Vector3(-13, 4.2, -113),
-    new THREE.Vector3(-13, 4.2, -127),
-    new THREE.Vector3(-7, 5, -134),
-    new THREE.Vector3(13, 5, -135),
-    new THREE.Vector3(13, 5, -149),
-    new THREE.Vector3(7, 6, -156),
-    new THREE.Vector3(-13, 6, -157),
-    new THREE.Vector3(-13, 6, -171),
-    new THREE.Vector3(-7, 7, -178),
-    new THREE.Vector3(13, 7, -179),
-    new THREE.Vector3(13, 7, -193),
-    new THREE.Vector3(7, 8, -200),
-    new THREE.Vector3(-13, 8, -201),
-    new THREE.Vector3(-13, 8, -215),
-    new THREE.Vector3(-6, 8, -222),
-    new THREE.Vector3(0, 8, -228)
+    new THREE.Vector3(-7, 3.6, -106),
+    new THREE.Vector3(-13, 3.4, -113),
+    new THREE.Vector3(-13, 3.1, -127),
+    new THREE.Vector3(-7, 2.8, -134),
+    new THREE.Vector3(13, 2.6, -135),
+    new THREE.Vector3(13, 2.2, -149),
+    new THREE.Vector3(7, 1.9, -156),
+    new THREE.Vector3(-13, 1.6, -157),
+    new THREE.Vector3(-13, 1.2, -171),
+    new THREE.Vector3(-7, 0.9, -178),
+    new THREE.Vector3(13, 0.7, -179),
+    new THREE.Vector3(13, 0.4, -193),
+    new THREE.Vector3(7, 0.2, -200),
+    new THREE.Vector3(-13, -0.1, -201),
+    new THREE.Vector3(-13, -0.4, -215),
+    new THREE.Vector3(-6, -0.8, -222),
+    new THREE.Vector3(0, -1.0, -228)
   );
 
-  const secondLoopCenterY = 13.2;
+  const secondLoopCenterY = 4.2;
   const secondLoopCenterZ = -228;
   const secondLoopRadius = 5.2;
   for (let i = 1; i <= 88; i += 1) {
@@ -178,11 +178,11 @@ function createCourseCurve(): THREE.CatmullRomCurve3 {
   }
 
   points.push(
-    new THREE.Vector3(0, 8, -243),
-    new THREE.Vector3(5, 7, -254),
-    new THREE.Vector3(12, 6, -268),
-    new THREE.Vector3(12, 5, -282),
-    new THREE.Vector3(12, 4.5, -300)
+    new THREE.Vector3(0, -1.0, -243),
+    new THREE.Vector3(5, -3.0, -254),
+    new THREE.Vector3(12, -5.5, -268),
+    new THREE.Vector3(12, -8.0, -282),
+    new THREE.Vector3(12, -10.0, -300)
   );
 
   const funnelTurns = 2.15;
@@ -191,7 +191,7 @@ function createCourseCurve(): THREE.CatmullRomCurve3 {
     const t = i / 240;
     const angle = t * funnelAngle;
     const radius = THREE.MathUtils.lerp(12, 0.82, t);
-    const y = THREE.MathUtils.lerp(4.5, -5.1, t);
+    const y = THREE.MathUtils.lerp(-10.0, -21.0, t);
     pushPoint(points, radius * Math.cos(angle), y, -300 - radius * Math.sin(angle));
   }
 
@@ -274,10 +274,10 @@ function makeChannelGeometry(): THREE.BufferGeometry {
       .addScaledVector(frame.up, 0.08);
     const wallLeft = frame.point.clone()
       .addScaledVector(frame.side, -1.88)
-      .addScaledVector(frame.up, 1.02);
+      .addScaledVector(frame.up, 1.45);
     const wallRight = frame.point.clone()
       .addScaledVector(frame.side, 1.88)
-      .addScaledVector(frame.up, 1.02);
+      .addScaledVector(frame.up, 1.45);
     for (const vertex of [floorLeft, floorRight, wallLeft, wallRight]) {
       positions.push(vertex.x, vertex.y, vertex.z);
     }
@@ -356,20 +356,17 @@ function createBrushedTexture(): THREE.CanvasTexture {
 }
 
 const brushedTexture = createBrushedTexture();
-const channelMaterial = new THREE.MeshPhysicalMaterial({
+const channelMaterial = new THREE.MeshStandardMaterial({
   color: "#9da8ae",
   map: brushedTexture,
-  metalness: 0.86,
-  roughness: 0.28,
-  clearcoat: 0.32,
-  clearcoatRoughness: 0.24,
+  metalness: 0.82,
+  roughness: 0.3,
   side: THREE.DoubleSide
 });
-const railMaterial = new THREE.MeshPhysicalMaterial({
+const railMaterial = new THREE.MeshStandardMaterial({
   color: "#c3cdd0",
-  metalness: 0.96,
-  roughness: 0.17,
-  clearcoat: 0.8
+  metalness: 0.92,
+  roughness: 0.2
 });
 const frameMaterial = new THREE.MeshStandardMaterial({
   color: "#202c35",
@@ -395,14 +392,12 @@ const pinkMaterial = new THREE.MeshStandardMaterial({
   emissive: "#67283e",
   emissiveIntensity: 0.38
 });
-const glassMaterial = new THREE.MeshPhysicalMaterial({
-  color: "#b9d6dc",
-  metalness: 0.03,
-  roughness: 0.08,
-  transmission: 0.22,
-  thickness: 0.22,
+const glassMaterial = new THREE.MeshStandardMaterial({
+  color: "#a6c3cb",
+  metalness: 0.08,
+  roughness: 0.2,
   transparent: true,
-  opacity: 0.22,
+  opacity: 0.14,
   side: THREE.DoubleSide,
   depthWrite: false
 });
@@ -426,7 +421,7 @@ trackGroup.add(channelMesh);
 
 for (const sign of [-1, 1]) {
   const upperRail = new THREE.Mesh(
-    new THREE.TubeGeometry(createOffsetCurve(0, 1, sign * 1.88, 1.02), 1400, 0.12, 10, false),
+    new THREE.TubeGeometry(createOffsetCurve(0, 1, sign * 1.88, 1.45), 640, 0.12, 10, false),
     railMaterial
   );
   upperRail.castShadow = true;
@@ -434,7 +429,7 @@ for (const sign of [-1, 1]) {
   trackGroup.add(upperRail);
 
   const lowerRail = new THREE.Mesh(
-    new THREE.TubeGeometry(createOffsetCurve(0, 1, sign * 1.74, 0.1), 1400, 0.075, 8, false),
+    new THREE.TubeGeometry(createOffsetCurve(0, 1, sign * 1.74, 0.1), 640, 0.075, 8, false),
     hardwareMaterial
   );
   trackGroup.add(lowerRail);
@@ -461,7 +456,7 @@ for (const [start, end] of tunnelRanges) {
   }
   const tunnelCurve = new THREE.CatmullRomCurve3(points, false, "centripetal", 0.25);
   const tunnel = new THREE.Mesh(
-    new THREE.TubeGeometry(tunnelCurve, count * 2, 2.24, 20, false),
+    new THREE.TubeGeometry(tunnelCurve, count, 2.24, 12, false),
     glassMaterial
   );
   tunnel.renderOrder = 2;
@@ -483,6 +478,7 @@ const supportCount = 38;
 const postMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), frameMaterial, supportCount * 2);
 const crossBeamMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), frameMaterial, supportCount);
 const braceMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), hardwareMaterial, supportCount * 2);
+const footPlateMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), frameMaterial, supportCount * 2);
 const supportMatrix = new THREE.Matrix4();
 const supportPosition = new THREE.Vector3();
 const supportQuaternion = new THREE.Quaternion();
@@ -511,8 +507,8 @@ for (let i = 0; i < supportCount; i += 1) {
   const rightTop = frame.point.clone().addScaledVector(frame.side, 2.0).addScaledVector(frame.up, -0.12);
   const leftFoot = leftTop.clone();
   const rightFoot = rightTop.clone();
-  leftFoot.y = -14.6;
-  rightFoot.y = -14.6;
+  leftFoot.y = -25.0;
+  rightFoot.y = -25.0;
   setBoxBetween(postMesh, i * 2, leftFoot, leftTop, 0.18);
   setBoxBetween(postMesh, i * 2 + 1, rightFoot, rightTop, 0.18);
 
@@ -526,8 +522,15 @@ for (let i = 0; i < supportCount; i += 1) {
   const rightBraceEnd = rightFoot.clone().add(new THREE.Vector3(0, 5.2, 0));
   setBoxBetween(braceMesh, i * 2, leftBraceEnd, rightTop, 0.095);
   setBoxBetween(braceMesh, i * 2 + 1, rightBraceEnd, leftTop, 0.095);
+  for (const [plateIndex, foot] of [[i * 2, leftFoot], [i * 2 + 1, rightFoot]] as const) {
+    supportPosition.copy(foot).add(new THREE.Vector3(0, -0.12, 0));
+    supportQuaternion.identity();
+    supportScale.set(2.1, 0.24, 2.1);
+    supportMatrix.compose(supportPosition, supportQuaternion, supportScale);
+    footPlateMesh.setMatrixAt(plateIndex, supportMatrix);
+  }
 }
-for (const mesh of [postMesh, crossBeamMesh, braceMesh]) {
+for (const mesh of [postMesh, crossBeamMesh, braceMesh, footPlateMesh]) {
   mesh.instanceMatrix.needsUpdate = true;
   mesh.castShadow = false;
   mesh.receiveShadow = false;
@@ -574,7 +577,7 @@ const floor = new THREE.Mesh(
   new THREE.MeshStandardMaterial({ color: "#10181e", metalness: 0.2, roughness: 0.92 })
 );
 floor.rotation.x = -Math.PI / 2;
-floor.position.set(0, -14.9, -150);
+floor.position.set(0, -25.4, -150);
 floor.receiveShadow = true;
 scene.add(floor);
 
@@ -584,7 +587,7 @@ const hallColumnMaterial = new THREE.MeshStandardMaterial({
   roughness: 0.45
 });
 const hallColumns = new THREE.InstancedMesh(
-  new THREE.CylinderGeometry(0.42, 0.56, 36, 14),
+  new THREE.CylinderGeometry(0.42, 0.56, 82, 14),
   hallColumnMaterial,
   24
 );
@@ -593,7 +596,7 @@ const columnPosition = new THREE.Vector3();
 for (let i = 0; i < 12; i += 1) {
   for (let side = 0; side < 2; side += 1) {
     const index = i * 2 + side;
-    columnPosition.set(side === 0 ? -28 : 28, 3.0, 10 - i * 32);
+    columnPosition.set(side === 0 ? -28 : 28, 16.0, 10 - i * 32);
     columnMatrix.compose(columnPosition, new THREE.Quaternion(), new THREE.Vector3(1, 1, 1));
     hallColumns.setMatrixAt(index, columnMatrix);
   }
@@ -603,12 +606,11 @@ hallColumns.castShadow = false;
 scene.add(hallColumns);
 
 const finishFunnel = new THREE.Mesh(
-  new THREE.CylinderGeometry(7.6, 0.72, 8.5, 88, 1, true),
-  new THREE.MeshPhysicalMaterial({
+  new THREE.CylinderGeometry(7.6, 0.72, 8.5, 72, 1, true),
+  new THREE.MeshStandardMaterial({
     color: "#4a5962",
-    metalness: 0.86,
-    roughness: 0.27,
-    clearcoat: 0.52,
+    metalness: 0.82,
+    roughness: 0.3,
     side: THREE.DoubleSide
   })
 );
@@ -635,15 +637,11 @@ type Marble = {
 
 function createMarble(color: "CYAN" | "MAGENTA"): Marble {
   const primary = color === "CYAN" ? "#39c8d9" : "#e75a83";
-  const material = new THREE.MeshPhysicalMaterial({
+  const material = new THREE.MeshStandardMaterial({
     color: primary,
-    metalness: 0.22,
-    roughness: 0.065,
-    clearcoat: 1,
-    clearcoatRoughness: 0.025,
-    iridescence: 0.22,
-    iridescenceIOR: 1.32,
-    envMapIntensity: 1.35
+    metalness: 0.2,
+    roughness: 0.075,
+    envMapIntensity: 1.15
   });
   const group = new THREE.Group();
   const sphere = new THREE.Mesh(new THREE.SphereGeometry(MARBLE_RADIUS, 64, 48), material);
@@ -904,16 +902,19 @@ function updateCamera(delta: number): void {
     ? visibleMarbles.reduce((sum, marble) => sum + marble.progress, 0) / visibleMarbles.length
     : 1;
   const frame = frameAt(averageProgress);
-  const overview = raceStartedAt === null || performance.now() - raceStartedAt < 900;
+  const overview = raceStartedAt === null || performance.now() - raceStartedAt < 1300;
+  const wideShot = averageProgress < 0.24;
   const desiredPosition = overview
-    ? new THREE.Vector3(22, 27, -10)
+    ? new THREE.Vector3(22, 36, -10)
     : midpoint.clone()
-      .addScaledVector(frame.up, 10.5)
-      .addScaledVector(frame.side, 13.5)
-      .addScaledVector(frame.tangent, -17.5);
+      .add(new THREE.Vector3(0, wideShot ? 18 : 10.5, 0))
+      .addScaledVector(frame.side, wideShot ? 11 : 7.5)
+      .addScaledVector(frame.tangent, wideShot ? -28 : -18.5);
   const target = overview
-    ? new THREE.Vector3(0, 14, -44)
-    : midpoint.clone().addScaledVector(frame.tangent, 5.5).addScaledVector(frame.up, 0.8);
+    ? new THREE.Vector3(0, 24, -44)
+    : midpoint.clone()
+      .addScaledVector(frame.tangent, wideShot ? 8.5 : 5.5)
+      .addScaledVector(frame.up, 0.5);
   camera.position.lerp(desiredPosition, 1 - Math.pow(0.001, delta));
   camera.lookAt(target);
 }
@@ -968,6 +969,20 @@ function updateTelemetry(now: number): void {
     stage.dataset.magentaProgress = marbles[1]!.progress.toFixed(3);
     stage.dataset.cyanTrackDistance = marbles[0]!.distanceFromCourse.toFixed(2);
     stage.dataset.magentaTrackDistance = marbles[1]!.distanceFromCourse.toFixed(2);
+    const cyanVelocity = marbles[0]!.body?.linvel();
+    const magentaVelocity = marbles[1]!.body?.linvel();
+    stage.dataset.cyanSpeed = cyanVelocity
+      ? Math.hypot(cyanVelocity.x, cyanVelocity.y, cyanVelocity.z).toFixed(2)
+      : "0";
+    stage.dataset.magentaSpeed = magentaVelocity
+      ? Math.hypot(magentaVelocity.x, magentaVelocity.y, magentaVelocity.z).toFixed(2)
+      : "0";
+    stage.dataset.cyanPosition = JSON.stringify([
+      marbles[0]!.group.position.x, marbles[0]!.group.position.y, marbles[0]!.group.position.z
+    ]);
+    stage.dataset.magentaPosition = JSON.stringify([
+      marbles[1]!.group.position.x, marbles[1]!.group.position.y, marbles[1]!.group.position.z
+    ]);
     lastTelemetryAt = now;
   }
 }
