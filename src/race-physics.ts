@@ -134,7 +134,7 @@ export class RacePhysicsWorld {
       }
 
       meshSettings = new this.Jolt.MeshShapeSettings(triangles, materials);
-      meshSettings.mActiveEdgeCosThresholdAngle = 0.94;
+      meshSettings.mActiveEdgeCosThresholdAngle = 0.97;
       shapeResult = meshSettings.Create();
       if (!shapeResult.IsValid()) {
         const detail = shapeResult.GetError()?.c_str?.() ?? "unknown mesh cooking error";
@@ -154,7 +154,7 @@ export class RacePhysicsWorld {
           this.Jolt.EMotionType_Static,
           0
         );
-        bodySettings.mFriction = 0.42;
+        bodySettings.mFriction = 0.22;
         bodySettings.mRestitution = 0.015;
         bodySettings.mEnhancedInternalEdgeRemoval = true;
         body = this.bodyInterface.CreateBody(bodySettings);
@@ -210,7 +210,7 @@ export class RacePhysicsWorld {
         this.Jolt.EMotionType_Dynamic,
         1
       );
-      bodySettings.mFriction = 0.28;
+      bodySettings.mFriction = 0.18;
       bodySettings.mRestitution = 0.035;
       bodySettings.mLinearDamping = 0.012;
       bodySettings.mAngularDamping = 0.008;
