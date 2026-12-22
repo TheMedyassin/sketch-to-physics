@@ -923,6 +923,13 @@ if (!WebGL.isWebGL2Available()) {
     // Capture the pre-drag scene before the first objectChange, then commit one
     // history item when the drag ends (including the native collider scale update).
     const finishTransformEdit = () => {
+      // mouseUp and dragging-changed both report the end of a completed drag.
+      // Only the first event commits the stored snapshot and native collider.
+      if (!transformDragSnapshot) {
+        updateInspector();
+        return;
+      }
+
       if (currentTransformMode === "scale" && selectedBody && physicsWorld) {
         const scale = selectedBody.mesh.scale;
         try {
