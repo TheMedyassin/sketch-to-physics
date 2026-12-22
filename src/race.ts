@@ -274,7 +274,58 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
 
 const centreCurve = buildCentreCurve();
 const centreLength = centreCurve.getLength();
-const centreFrames = centreCurve.computeFrenetFrames(SAMPLE_COUNT, false);
+
+type TransportedFrames = {
+  tangents: THREE.Vector3[];
+  sides: THREE.Vector3[];
+  ups: THREE.Vector3[];
+};
+
+/**
+ * Rotation-minimising track frames. The lateral axis is seeded by world-up
+ * projected against the launch tangent, then parallel-transported along the
+ * full 3D course. This keeps lane spacing lateral through vertical loops and
+ * corkscrews instead of accidentally using a vertical Frenet binormal.
+ */
+function computeTransportedFrames(
+  curve: THREE.CatmullRomCurve3,
+  segments: number
+): TransportedFrames {
+  const tangents: THREE.Vector3[] = [];
+  const sides: THREE.Vector3[] = [];
+  const ups: THREE.Vector3[] = [];
+  const worldUp = vector(0, 1, 0);
+  const previousTangent = curve.getTangentAt(0).normalize();
+  const side = new THREE.Vector3().crossVectors(previousTangent, worldUp);
+
+  if (side.lengthSq() < 1e-8) {
+    side.set(1, 0, 0).addScaledVector(previousTangent, -previousTangent.x).normalize();
+  } else {
+    side.normalize();
+  }
+
+  for (let i = 0; i <= segments; i += 1) {
+    const t = i / segments;
+    const tangent = curve.getTangentAt(t).normalize();
+    if (i > 0) {
+      const transport = new THREE.Quaternion().setFromUnitVectors(previousTangent, tangent);
+      side.applyQuaternion(transport);
+      side.addScaledVector(tangent, -side.dot(tangent));
+      if (side.lengthSq() < 1e-8) {
+        side.copy(new THREE.Vector3().crossVectors(tangent, worldUp));
+      }
+      side.normalize();
+    }
+    const up = side.clone().cross(tangent).normalize();
+    tangents.push(tangent.clone());
+    sides.push(side.clone());
+    ups.push(up);
+    previousTangent.copy(tangent);
+  }
+  return { tangents, sides, ups };
+}
+
+const centreFrames = computeTransportedFrames(centreCurve, SAMPLE_COUNT);
 
 function buildLaneCurve(sign: number): THREE.CatmullRomCurve3 {
   const points: THREE.Vector3[] = [];
@@ -282,7 +333,7 @@ function buildLaneCurve(sign: number): THREE.CatmullRomCurve3 {
     const t = i / SAMPLE_COUNT;
     const point = centreCurve.getPointAt(t);
     const offset = sign * 0.94;
-    point.addScaledVector(centreFrames.binormals[i]!, offset);
+    point.addScaledVector(centreFrames.sides[i]!, offset);
     points.push(point);
   }
   return new THREE.CatmullRomCurve3(points, false, "centripetal", 0.34);
@@ -295,7 +346,7 @@ type ChannelBuild = { geometry: THREE.BufferGeometry; samples: THREE.Vector3[] }
 
 function buildChannel(curve: THREE.CatmullRomCurve3): ChannelBuild {
   const segments = TRACK_SEGMENTS;
-  const frames = curve.computeFrenetFrames(segments, false);
+  const frames = computeTransportedFrames(curve, segments);
   const profile: Array<[number, number]> = [
     [-0.82, -0.22], [-0.88, 0.18], [-0.74, 0.56], [-0.56, 0.58],
     [-0.50, 0.12], [0.50, 0.12], [0.56, 0.58], [0.74, 0.56],
@@ -310,8 +361,8 @@ function buildChannel(curve: THREE.CatmullRomCurve3): ChannelBuild {
   for (let i = 0; i <= segments; i += 1) {
     const t = i / segments;
     const point = curve.getPointAt(t);
-    const normal = frames.normals[i]!;
-    const side = frames.binormals[i]!;
+    const normal = frames.ups[i]!;
+    const side = frames.sides[i]!;
     samples.push(point.clone().addScaledVector(normal, 0.12 + MARBLE_RADIUS + 0.045));
     for (const [sideOffset, normalOffset] of profile) {
       const vertex = point.clone()
@@ -328,7 +379,9 @@ function buildChannel(curve: THREE.CatmullRomCurve3): ChannelBuild {
       const b = (i + 1) * count + j;
       const c = i * count + next;
       const d = (i + 1) * count + next;
-      indices.push(a, b, c, c, b, d);
+      // Reverse the longitudinal/profile winding so the channel's inner
+      // rolling face is front-facing for Rapier's one-sided triangle mesh.
+      indices.push(a, c, b, c, d, b);
     }
   }
 
@@ -357,12 +410,12 @@ channelBuilds.forEach((build, index) => {
 });
 
 function makeEdgeCurve(curve: THREE.CatmullRomCurve3, sign: number): THREE.CatmullRomCurve3 {
-  const frames = curve.computeFrenetFrames(420, false);
+  const frames = computeTransportedFrames(curve, 420);
   const points: THREE.Vector3[] = [];
   for (let i = 0; i <= 420; i += 1) {
     const point = curve.getPointAt(i / 420);
-    point.addScaledVector(frames.normals[i]!, 0.53);
-    point.addScaledVector(frames.binormals[i]!, sign * 0.73);
+    point.addScaledVector(frames.ups[i]!, 0.53);
+    point.addScaledVector(frames.sides[i]!, sign * 0.73);
     points.push(point);
   }
   return new THREE.CatmullRomCurve3(points, false, "centripetal", 0.35);
