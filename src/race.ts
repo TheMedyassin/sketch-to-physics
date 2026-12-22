@@ -234,7 +234,15 @@ function buildParallelTransportFrames(curve: THREE.Curve<THREE.Vector3>, count: 
       }
       transportedUp.addScaledVector(tangent, -transportedUp.dot(tangent)).normalize();
     }
-    const side = new THREE.Vector3().crossVectors(tangent, transportedUp).normalize();
+    // Bank horizontal turns into the bend; leave vertical loops unbanked.
+    const before = curve.getTangentAt(Math.max(0, t - 0.004));
+    const after = curve.getTangentAt(Math.min(1, t + 0.004));
+    const horizontalTurn = before.x * after.z - before.z * after.x;
+    const curvatureWindow = Math.max(0.001, curve.getLength() * 0.008);
+    const horizontalCurvature = horizontalTurn / curvatureWindow;
+    const bankAngle = THREE.MathUtils.clamp(-Math.atan((7.5 * 7.5 * horizontalCurvature) / 9.81), -0.55, 0.55);
+    const bankedUp = transportedUp.clone().applyAxisAngle(tangent, bankAngle).normalize();
+    const side = new THREE.Vector3().crossVectors(tangent, bankedUp).normalize();
     const up = new THREE.Vector3().crossVectors(side, tangent).normalize();
     frames.push({ point, tangent, side, up });
     previousTangent = tangent;
@@ -269,17 +277,17 @@ function makeChannelGeometry(): THREE.BufferGeometry {
   const indices: number[] = [];
   for (const frame of courseFrames) {
     const floorLeft = frame.point.clone()
-      .addScaledVector(frame.side, -1.72)
+      .addScaledVector(frame.side, -2.55)
       .addScaledVector(frame.up, 0.08);
     const floorRight = frame.point.clone()
-      .addScaledVector(frame.side, 1.72)
+      .addScaledVector(frame.side, 2.55)
       .addScaledVector(frame.up, 0.08);
     const wallLeft = frame.point.clone()
-      .addScaledVector(frame.side, -1.88)
-      .addScaledVector(frame.up, 1.45);
+      .addScaledVector(frame.side, -2.71)
+      .addScaledVector(frame.up, 1.85);
     const wallRight = frame.point.clone()
-      .addScaledVector(frame.side, 1.88)
-      .addScaledVector(frame.up, 1.45);
+      .addScaledVector(frame.side, 2.71)
+      .addScaledVector(frame.up, 1.85);
     for (const vertex of [floorLeft, floorRight, wallLeft, wallRight]) {
       positions.push(vertex.x, vertex.y, vertex.z);
     }
@@ -423,7 +431,7 @@ trackGroup.add(channelMesh);
 
 for (const sign of [-1, 1]) {
   const upperRail = new THREE.Mesh(
-    new THREE.TubeGeometry(createOffsetCurve(0, 1, sign * 1.88, 1.45), 640, 0.12, 10, false),
+    new THREE.TubeGeometry(createOffsetCurve(0, 1, sign * 2.71, 1.85), 640, 0.12, 10, false),
     railMaterial
   );
   upperRail.castShadow = true;
@@ -431,7 +439,7 @@ for (const sign of [-1, 1]) {
   trackGroup.add(upperRail);
 
   const lowerRail = new THREE.Mesh(
-    new THREE.TubeGeometry(createOffsetCurve(0, 1, sign * 1.74, 0.1), 640, 0.075, 8, false),
+    new THREE.TubeGeometry(createOffsetCurve(0, 1, sign * 2.60, 0.1), 640, 0.075, 8, false),
     hardwareMaterial
   );
   trackGroup.add(lowerRail);
@@ -458,13 +466,13 @@ for (const [start, end] of tunnelRanges) {
   }
   const tunnelCurve = new THREE.CatmullRomCurve3(points, false, "centripetal", 0.25);
   const tunnel = new THREE.Mesh(
-    new THREE.TubeGeometry(tunnelCurve, count, 2.24, 12, false),
+    new THREE.TubeGeometry(tunnelCurve, count, 3.05, 12, false),
     glassMaterial
   );
   tunnel.renderOrder = 2;
   trackGroup.add(tunnel);
 
-  const ringGeometry = new THREE.TorusGeometry(2.23, 0.055, 8, 48);
+  const ringGeometry = new THREE.TorusGeometry(3.02, 0.055, 8, 48);
   for (const t of [start, (start + end) * 0.5, end]) {
     const frame = frameAt(t);
     const ring = new THREE.Mesh(ringGeometry, railMaterial);
@@ -505,8 +513,8 @@ function setBoxBetween(
 
 for (let i = 0; i < supportCount; i += 1) {
   const frame = frameAt(0.025 + (i / (supportCount - 1)) * 0.95);
-  const leftTop = frame.point.clone().addScaledVector(frame.side, -2.0).addScaledVector(frame.up, -0.12);
-  const rightTop = frame.point.clone().addScaledVector(frame.side, 2.0).addScaledVector(frame.up, -0.12);
+  const leftTop = frame.point.clone().addScaledVector(frame.side, -2.85).addScaledVector(frame.up, -0.12);
+  const rightTop = frame.point.clone().addScaledVector(frame.side, 2.85).addScaledVector(frame.up, -0.12);
   const leftFoot = leftTop.clone();
   const rightFoot = rightTop.clone();
   leftFoot.y = -25.0;
@@ -516,7 +524,7 @@ for (let i = 0; i < supportCount; i += 1) {
 
   supportQuaternion.setFromUnitVectors(xAxis, frame.side);
   supportPosition.copy(frame.point).addScaledVector(frame.up, -0.45);
-  supportScale.set(4.2, 0.2, 0.22);
+  supportScale.set(6.0, 0.2, 0.22);
   supportMatrix.compose(supportPosition, supportQuaternion, supportScale);
   crossBeamMesh.setMatrixAt(i, supportMatrix);
 
@@ -544,12 +552,12 @@ function addPortal(progress: number, label: string): void {
   const portal = new THREE.Group();
   portal.position.copy(frame.point);
   portal.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), frame.tangent);
-  const left = new THREE.Mesh(new THREE.BoxGeometry(0.25, 2.9, 0.32), frameMaterial);
-  const right = new THREE.Mesh(new THREE.BoxGeometry(0.25, 2.9, 0.32), frameMaterial);
-  const top = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.24, 0.34), frameMaterial);
-  left.position.set(-2.02, 1.14, 0);
-  right.position.set(2.02, 1.14, 0);
-  top.position.set(0, 2.56, 0);
+  const left = new THREE.Mesh(new THREE.BoxGeometry(0.25, 3.6, 0.32), frameMaterial);
+  const right = new THREE.Mesh(new THREE.BoxGeometry(0.25, 3.6, 0.32), frameMaterial);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.24, 0.34), frameMaterial);
+  left.position.set(-2.86, 1.42, 0);
+  right.position.set(2.86, 1.42, 0);
+  top.position.set(0, 3.18, 0);
   for (const part of [left, right, top]) {
     part.castShadow = true;
     part.receiveShadow = true;
@@ -559,12 +567,12 @@ function addPortal(progress: number, label: string): void {
     new THREE.BoxGeometry(1.0, 0.095, 0.14),
     label === "START" ? goldMaterial : hardwareMaterial
   );
-  beacon.position.set(0, 2.73, 0.2);
+  beacon.position.set(0, 3.37, 0.2);
   portal.add(beacon);
   const leftSignal = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 12), cyanMaterial);
   const rightSignal = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 12), pinkMaterial);
-  leftSignal.position.set(-2.02, 2.05, 0.2);
-  rightSignal.position.set(2.02, 2.05, 0.2);
+  leftSignal.position.set(-2.86, 2.6, 0.2);
+  rightSignal.position.set(2.86, 2.6, 0.2);
   portal.add(leftSignal, rightSignal);
   trackGroup.add(portal);
 }
@@ -776,22 +784,22 @@ function addSegmentedPhysicalChannel(world: RAPIER.World, fixedTrack: RAPIER.Rig
     };
 
     const floorCenter = frame.point;
-    const floor = RAPIER.ColliderDesc.cuboid(1.72, 0.08, halfLength)
+    const floor = RAPIER.ColliderDesc.cuboid(2.55, 0.08, halfLength)
       .setTranslation(floorCenter.x, floorCenter.y, floorCenter.z)
       .setRotation(rotation)
-      .setFriction(0.28)
+      .setFriction(0.42)
       .setRestitution(0.01);
     world.createCollider(floor, fixedTrack);
     colliderCount += 1;
 
     for (const sign of [-1, 1]) {
       const wallCenter = frame.point.clone()
-        .addScaledVector(frame.side, sign * 1.80)
-        .addScaledVector(frame.up, 0.765);
-      const wall = RAPIER.ColliderDesc.cuboid(0.08, 0.685, halfLength)
+        .addScaledVector(frame.side, sign * 2.66)
+        .addScaledVector(frame.up, 0.965);
+      const wall = RAPIER.ColliderDesc.cuboid(0.08, 0.885, halfLength)
         .setTranslation(wallCenter.x, wallCenter.y, wallCenter.z)
         .setRotation(rotation)
-        .setFriction(0.32)
+        .setFriction(0.42)
         .setRestitution(0.01);
       world.createCollider(wall, fixedTrack);
       colliderCount += 1;
@@ -814,7 +822,7 @@ async function initialisePhysics(): Promise<void> {
 
   for (let index = 0; index < marbles.length; index += 1) {
     const marble = marbles[index]!;
-    const sideOffset = index === 0 ? -0.66 : 0.66;
+    const sideOffset = index === 0 ? -0.82 : 0.82;
     const startFrame = frameAt(0.006);
     const startPosition = startFrame.point.clone()
       .addScaledVector(startFrame.side, sideOffset)
@@ -824,14 +832,14 @@ async function initialisePhysics(): Promise<void> {
         .setTranslation(startPosition.x, startPosition.y, startPosition.z)
         .setCanSleep(false)
         .setCcdEnabled(true)
-        .setLinearDamping(0.06)
+        .setLinearDamping(0.14)
         .setAngularDamping(0.012)
     );
     physicsWorld.createCollider(
       RAPIER.ColliderDesc.ball(MARBLE_RADIUS)
         .setDensity(2.8)
-        .setFriction(0.2)
-        .setRestitution(0.018)
+        .setFriction(0.34)
+        .setRestitution(0.012)
         .setContactSkin(0.008),
       body
     );
@@ -855,7 +863,7 @@ async function initialisePhysics(): Promise<void> {
   stage.dataset.physicsReady = "true";
   stage.dataset.physicsBodies = "2 dynamic marbles + 1 static track";
   stage.dataset.physicsColliderCount = String(physicalColliderCount);
-  stage.dataset.physicsTrackShape = "overlapping-oriented-channel-segments";
+  stage.dataset.physicsTrackShape = "banked-wide-overlapping-channel-segments";
   stage.dataset.trackQuality = "vertical-engineering-v3";
   stage.dataset.trackLength = courseLength.toFixed(1);
   stage.dataset.trackSamples = String(COURSE_SAMPLES);
