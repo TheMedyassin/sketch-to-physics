@@ -636,9 +636,9 @@ for (const z of supportPositions) {
 const launchSupports = new THREE.Group();
 scene.add(launchSupports);
 const launchSupportFrames = [
-  { z: 10, beamY: 55.0 },
-  { z: 0, beamY: 49.5 },
-  { z: -10, beamY: 42.5 }
+  { z: 10, beamY: 55.5 },
+  { z: 0, beamY: 52.5 },
+  { z: -10, beamY: 49.5 }
 ];
 for (const frame of launchSupportFrames) {
   const postTop = frame.beamY;
