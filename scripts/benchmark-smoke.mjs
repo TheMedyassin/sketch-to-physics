@@ -975,7 +975,6 @@ try {
     marbles: window.__MARBLE_RACE_TEST__?.getMarbles?.()
   }));
   console.log(`[smoke] Marble Grand Prix initial diagnostics: ${JSON.stringify(raceDiagnostics)}`);
-  await raceCanvas.screenshot({ path: "marble-grand-prix-preview.png" });
   if (raceDiagnostics.stats?.engine !== "rapier3d"
     || raceDiagnostics.stats?.mode !== "rigid-body"
     || raceDiagnostics.stats?.courseLength < 180
