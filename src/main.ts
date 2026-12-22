@@ -31,6 +31,8 @@ const moveButton = getRequiredElement<HTMLButtonElement>("#move-tool");
 const rotateButton = getRequiredElement<HTMLButtonElement>("#rotate-tool");
 const scaleButton = getRequiredElement<HTMLButtonElement>("#scale-tool");
 const deleteButton = getRequiredElement<HTMLButtonElement>("#delete-object");
+const undoButton = getRequiredElement<HTMLButtonElement>("#undo-action");
+const redoButton = getRequiredElement<HTMLButtonElement>("#redo-action");
 const graphicsQualitySelect = getRequiredElement<HTMLSelectElement>("#graphics-quality");
 const inspectorEmpty = getRequiredElement<HTMLDivElement>("#inspector-empty");
 const inspectorContent = getRequiredElement<HTMLDivElement>("#inspector-content");
@@ -76,6 +78,8 @@ const allToolbarButtons = [
   pauseButton,
   clearButton,
   deleteButton,
+  undoButton,
+  redoButton,
   graphicsQualitySelect
 ];
 
@@ -101,6 +105,21 @@ type VisibleBody = {
   restitution: number;
 };
 
+type BodySnapshot = {
+  type: ObjectType;
+  motionType: BodyMotionType;
+  position: [number, number, number];
+  quaternion: [number, number, number, number];
+  scale: [number, number, number];
+  friction: number;
+  restitution: number;
+};
+
+type SceneSnapshot = {
+  bodies: BodySnapshot[];
+  selectedIndex: number | null;
+};
+
 let physicsWorld: JoltPhysicsWorld | null = null;
 let workspaceCanvas: HTMLCanvasElement | null = null;
 let transformControls: TransformControls | null = null;
@@ -116,6 +135,10 @@ let animationFrame = 0;
 
 // User-created objects live here; floor and editor guides are scene infrastructure.
 const visibleBodies: VisibleBody[] = [];
+const undoHistory: SceneSnapshot[] = [];
+const redoHistory: SceneSnapshot[] = [];
+const MAX_HISTORY_STEPS = 50;
+let transformDragSnapshot: SceneSnapshot | null = null;
 let activeScene: THREE.Scene | null = null;
 
 function setEngineStatus(value: string): void {
@@ -124,6 +147,44 @@ function setEngineStatus(value: string): void {
 
 function setSceneStatus(value: string): void {
   sceneStatus.textContent = value;
+}
+
+function captureSceneSnapshot(): SceneSnapshot {
+  return {
+    bodies: visibleBodies.map((body) => ({
+      type: body.type,
+      motionType: body.motionType,
+      position: body.mesh.position.toArray() as [number, number, number],
+      quaternion: body.mesh.quaternion.toArray() as [number, number, number, number],
+      scale: body.mesh.scale.toArray() as [number, number, number],
+      friction: body.friction,
+      restitution: body.restitution
+    })),
+    selectedIndex: selectedBody ? visibleBodies.indexOf(selectedBody) : null
+  };
+}
+
+function sceneSnapshotsEqual(left: SceneSnapshot, right: SceneSnapshot): boolean {
+  if (left.selectedIndex !== right.selectedIndex || left.bodies.length !== right.bodies.length) return false;
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.00001;
+
+  return left.bodies.every((body, index) => {
+    const other = right.bodies[index];
+    if (!other || body.type !== other.type || body.motionType !== other.motionType) return false;
+    return near(body.friction, other.friction)
+      && near(body.restitution, other.restitution)
+      && body.position.every((value, axis) => near(value, other.position[axis]!))
+      && body.quaternion.every((value, axis) => near(value, other.quaternion[axis]!))
+      && body.scale.every((value, axis) => near(value, other.scale[axis]!));
+  });
+}
+
+function recordHistory(previous: SceneSnapshot): void {
+  if (sceneSnapshotsEqual(previous, captureSceneSnapshot())) return;
+  undoHistory.push(previous);
+  if (undoHistory.length > MAX_HISTORY_STEPS) undoHistory.shift();
+  redoHistory.length = 0;
+  updateToolbar();
 }
 
 // Keep the inspector as a view of the selected mesh, not a second source of truth.
@@ -180,6 +241,7 @@ function commitInspectorField(group: InspectorFieldGroup, axis: InspectorAxis, v
   }
 
   pauseSimulation();
+  const previousScene = captureSceneSnapshot();
   const axisIndex = axis === "x" ? 0 : axis === "y" ? 1 : 2;
 
   if (group === "scale") {
@@ -248,6 +310,7 @@ function commitInspectorField(group: InspectorFieldGroup, axis: InspectorAxis, v
     }
   }
 
+  recordHistory(previousScene);
   updateInspector(true);
   setSceneStatus(`${group[0]!.toUpperCase()}${group.slice(1)} ${axis.toUpperCase()} updated`);
 }
@@ -264,6 +327,7 @@ function commitMaterialField(field: "friction" | "restitution", value: number): 
   }
 
   pauseSimulation();
+  const previousScene = captureSceneSnapshot();
   const nextMaterial = {
     friction: body.friction,
     restitution: body.restitution
@@ -281,6 +345,7 @@ function commitMaterialField(field: "friction" | "restitution", value: number): 
     return;
   }
 
+  recordHistory(previousScene);
   updateInspector(true);
   setSceneStatus(`${field === "friction" ? "Friction" : "Restitution"} updated`);
 }
@@ -316,6 +381,8 @@ function updateToolbar(): void {
   pauseButton.disabled = !ready || !running;
   clearButton.disabled = !ready || visibleBodies.length === 0;
   deleteButton.disabled = !ready || selectedBody === null;
+  undoButton.disabled = !ready || undoHistory.length === 0;
+  redoButton.disabled = !ready || redoHistory.length === 0;
 }
 
 function setPlacementButtonState(type: ObjectType | null): void {
@@ -427,6 +494,7 @@ function cancelPlacementMode(): void {
 function deleteSelectedBody(): void {
   if (!physicsWorld || !activeScene || !selectedBody) return;
   pauseSimulation();
+  const previousScene = captureSceneSnapshot();
   const body = selectedBody;
   clearSelection();
   physicsWorld.removeBody(body.handle);
@@ -436,6 +504,7 @@ function deleteSelectedBody(): void {
   if (index >= 0) visibleBodies.splice(index, 1);
   updateBodyCount();
   updateToolbar();
+  recordHistory(previousScene);
   setSceneStatus("Object deleted");
 }
 
@@ -516,11 +585,12 @@ function makeShapeDefinition(type: ObjectType): {
 }
 
 // Create the render mesh and Jolt body at the same world-space transform.
-function addShape(type: ObjectType, position: THREE.Vector3): VisibleBody | null {
+function addShape(type: ObjectType, position: THREE.Vector3, recordUndo = true): VisibleBody | null {
   if (!physicsWorld || !activeScene) return null;
 
   // Any edit pauses the simulation before changing the physics world.
   pauseSimulation();
+  const previousScene = recordUndo ? captureSceneSnapshot() : null;
 
   const definition = makeShapeDefinition(type);
   const material = new THREE.MeshStandardMaterial({
@@ -564,6 +634,7 @@ function addShape(type: ObjectType, position: THREE.Vector3): VisibleBody | null
     visibleBodies.push(body);
     updateBodyCount();
     updateToolbar();
+    if (previousScene) recordHistory(previousScene);
     setSceneStatus(`${type[0]!.toUpperCase()}${type.slice(1)} placed · click to select`);
     return body;
   } catch (error) {
@@ -575,13 +646,9 @@ function addShape(type: ObjectType, position: THREE.Vector3): VisibleBody | null
 }
 
 // Remove all editor-created bodies while preserving the shared ground and guides.
-function clearScene(): void {
+function removeAllVisibleBodies(): void {
   if (!physicsWorld || !activeScene) return;
-  pauseSimulation();
-  cancelPlacementMode();
-  clearSelection();
-
-  for (const body of visibleBodies) {
+  for (const body of [...visibleBodies]) {
     physicsWorld.removeBody(body.handle);
     activeScene.remove(body.mesh);
     disposeMesh(body.mesh);
@@ -589,6 +656,108 @@ function clearScene(): void {
   visibleBodies.length = 0;
   updateBodyCount();
   updateToolbar();
+}
+
+function rebuildScene(snapshot: SceneSnapshot): boolean {
+  if (!physicsWorld || !activeScene) return false;
+  pauseSimulation();
+  cancelPlacementMode();
+  clearSelection();
+  removeAllVisibleBodies();
+
+  try {
+    for (const saved of snapshot.bodies) {
+      const body = addShape(saved.type, new THREE.Vector3(...saved.position), false);
+      if (!body) throw new Error(`Could not recreate the ${saved.type} object.`);
+      if (body.motionType !== saved.motionType) {
+        throw new Error(`The ${saved.type} object's physics motion type changed.`);
+      }
+
+      body.mesh.quaternion.fromArray(saved.quaternion);
+      body.mesh.scale.fromArray(saved.scale);
+      physicsWorld.setTransform(body.handle, {
+        position: { x: saved.position[0], y: saved.position[1], z: saved.position[2] },
+        rotation: {
+          x: saved.quaternion[0],
+          y: saved.quaternion[1],
+          z: saved.quaternion[2],
+          w: saved.quaternion[3]
+        }
+      });
+      physicsWorld.setScale(body.handle, {
+        x: saved.scale[0],
+        y: saved.scale[1],
+        z: saved.scale[2]
+      });
+      physicsWorld.setMaterial(body.handle, {
+        friction: saved.friction,
+        restitution: saved.restitution
+      });
+      body.physicsScale.copy(body.mesh.scale);
+      body.friction = saved.friction;
+      body.restitution = saved.restitution;
+    }
+
+    if (snapshot.selectedIndex !== null) {
+      selectBody(visibleBodies[snapshot.selectedIndex] ?? null);
+    }
+    updateInspector(true);
+    updateBodyCount();
+    updateToolbar();
+    return true;
+  } catch (error) {
+    console.error("Unable to rebuild the editor scene from history:", error);
+    removeAllVisibleBodies();
+    clearSelection();
+    setSceneStatus("Undo/Redo could not restore the scene");
+    updateInspector(true);
+    return false;
+  }
+}
+
+function applyHistorySnapshot(target: SceneSnapshot, fallback: SceneSnapshot): boolean {
+  if (rebuildScene(target)) return true;
+  // If rebuilding a history entry fails, try to recover the scene that was visible
+  // immediately before the undo/redo request rather than leaving a partial scene.
+  if (!rebuildScene(fallback)) {
+    setSceneStatus("History restore failed; the workspace was reset");
+  }
+  return false;
+}
+
+function undoEdit(): void {
+  if (undoHistory.length === 0 || !physicsWorld) return;
+  pauseSimulation();
+  const current = captureSceneSnapshot();
+  const previous = undoHistory[undoHistory.length - 1]!;
+  if (!applyHistorySnapshot(previous, current)) return;
+  undoHistory.pop();
+  redoHistory.push(current);
+  updateToolbar();
+  setSceneStatus("Undo applied");
+}
+
+function redoEdit(): void {
+  if (redoHistory.length === 0 || !physicsWorld) return;
+  pauseSimulation();
+  const current = captureSceneSnapshot();
+  const next = redoHistory[redoHistory.length - 1]!;
+  if (!applyHistorySnapshot(next, current)) return;
+  redoHistory.pop();
+  undoHistory.push(current);
+  if (undoHistory.length > MAX_HISTORY_STEPS) undoHistory.shift();
+  updateToolbar();
+  setSceneStatus("Redo applied");
+}
+
+function clearScene(): void {
+  if (!physicsWorld || !activeScene) return;
+  pauseSimulation();
+  const previousScene = captureSceneSnapshot();
+  cancelPlacementMode();
+  clearSelection();
+  removeAllVisibleBodies();
+  recordHistory(previousScene);
   setSceneStatus("Scene cleared");
 }
 
@@ -750,12 +919,18 @@ if (!WebGL.isWebGL2Available()) {
     transformControls.setMode(currentTransformMode);
     transformControls.setSize(0.85);
     scene.add(transformControls.getHelper());
-    transformControls.addEventListener("dragging-changed", (event) => {
-      transformIsDragging = Boolean(event.value);
-      if (transformIsDragging) {
-        suppressCanvasClick = true;
-        pauseSimulation();
-      } else if (currentTransformMode === "scale" && selectedBody && physicsWorld) {
+    // TransformControls emits mouseDown/mouseUp around an actual handle drag.
+    // Capture the pre-drag scene before the first objectChange, then commit one
+    // history item when the drag ends (including the native collider scale update).
+    const finishTransformEdit = () => {
+      // mouseUp and dragging-changed both report the end of a completed drag.
+      // Only the first event commits the stored snapshot and native collider.
+      if (!transformDragSnapshot) {
+        updateInspector();
+        return;
+      }
+
+      if (currentTransformMode === "scale" && selectedBody && physicsWorld) {
         const scale = selectedBody.mesh.scale;
         try {
           physicsWorld.setScale(selectedBody.handle, { x: scale.x, y: scale.y, z: scale.z });
@@ -768,7 +943,35 @@ if (!WebGL.isWebGL2Available()) {
           setSceneStatus("Scale was not applied; the previous size was restored");
         }
       }
+
+      if (transformDragSnapshot) {
+        recordHistory(transformDragSnapshot);
+        transformDragSnapshot = null;
+      }
       updateInspector();
+    };
+
+    transformControls.addEventListener("mouseDown", () => {
+      if (selectedBody && physicsWorld) {
+        transformDragSnapshot = captureSceneSnapshot();
+      }
+    });
+    transformControls.addEventListener("mouseUp", finishTransformEdit);
+    transformControls.addEventListener("dragging-changed", (event) => {
+      transformIsDragging = Boolean(event.value);
+      if (transformIsDragging) {
+        suppressCanvasClick = true;
+        pauseSimulation();
+        // Keep this as a fallback for controls versions that report dragging
+        // state without emitting their documented mouseDown event.
+        if (!transformDragSnapshot && selectedBody && physicsWorld) {
+          transformDragSnapshot = captureSceneSnapshot();
+        }
+      } else {
+        // Also finish from dragging-changed for lost/missed mouseUp events.
+        // finishTransformEdit is safe to call twice because it clears the snapshot.
+        finishTransformEdit();
+      }
     });
     transformControls.addEventListener("objectChange", () => {
       if (!physicsWorld || !selectedBody) return;
@@ -837,6 +1040,16 @@ if (!WebGL.isWebGL2Available()) {
       getActiveAxis(): string | null;
       getMaterial(): { friction: number; restitution: number } | null;
       getMotionType(): "static" | "dynamic" | "kinematic" | null;
+      getHistoryState(): { undo: number; redo: number };
+      getBodies(): Array<{
+        type: ObjectType;
+        motionType: "static" | "dynamic" | "kinematic";
+        position: [number, number, number];
+        quaternion: [number, number, number, number];
+        scale: [number, number, number];
+        friction: number;
+        restitution: number;
+      }>;
       getDragDelta(
         mode: TestTransformMode,
         axis: TestTransformAxis,
@@ -916,6 +1129,28 @@ if (!WebGL.isWebGL2Available()) {
         getMotionType() {
           if (!selectedBody || !physicsWorld) return null;
           return physicsWorld.readMotionType(selectedBody.handle);
+        },
+        getHistoryState() {
+          return { undo: undoHistory.length, redo: redoHistory.length };
+        },
+        getBodies() {
+          return visibleBodies.map((body) => {
+            const nativeTransform = physicsWorld?.readTransform(body.handle);
+            const nativeMaterial = physicsWorld?.readMaterial(body.handle);
+            return {
+              type: body.type,
+              motionType: physicsWorld?.readMotionType(body.handle) ?? body.motionType,
+              position: nativeTransform
+                ? [nativeTransform.position.x, nativeTransform.position.y, nativeTransform.position.z] as [number, number, number]
+                : body.mesh.position.toArray() as [number, number, number],
+              quaternion: nativeTransform
+                ? [nativeTransform.rotation.x, nativeTransform.rotation.y, nativeTransform.rotation.z, nativeTransform.rotation.w] as [number, number, number, number]
+                : body.mesh.quaternion.toArray() as [number, number, number, number],
+              scale: body.mesh.scale.toArray() as [number, number, number],
+              friction: nativeMaterial?.friction ?? body.friction,
+              restitution: nativeMaterial?.restitution ?? body.restitution
+            };
+          });
         },
         getDragDelta(mode, axis, worldPoint) {
           if (!selectedBody || !transformControls) return null;
@@ -1136,6 +1371,27 @@ if (!WebGL.isWebGL2Available()) {
     }
 
     function handleKeyboardShortcuts(event: KeyboardEvent): void {
+      const target = event.target;
+      const editingText = target instanceof HTMLInputElement
+        || target instanceof HTMLTextAreaElement
+        || target instanceof HTMLSelectElement
+        || (target instanceof HTMLElement && target.isContentEditable);
+
+      if ((event.ctrlKey || event.metaKey) && !editingText) {
+        const key = event.key.toLowerCase();
+        if (key === "z") {
+          event.preventDefault();
+          if (event.shiftKey) redoEdit();
+          else undoEdit();
+          return;
+        }
+        if (key === "y") {
+          event.preventDefault();
+          redoEdit();
+          return;
+        }
+      }
+
       if (event.key !== "Escape") return;
       if (placementType) {
         cancelPlacementMode();
@@ -1207,6 +1463,8 @@ if (!WebGL.isWebGL2Available()) {
     rotateButton.addEventListener("click", () => setTransformMode("rotate"));
     scaleButton.addEventListener("click", () => setTransformMode("scale"));
     deleteButton.addEventListener("click", deleteSelectedBody);
+    undoButton.addEventListener("click", undoEdit);
+    redoButton.addEventListener("click", redoEdit);
     runButton.addEventListener("click", startSimulation);
     pauseButton.addEventListener("click", pauseSimulation);
     clearButton.addEventListener("click", clearScene);

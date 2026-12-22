@@ -321,6 +321,70 @@ try {
   }
   console.log("[smoke] View navigation passed: left-click remains free, right-drag orbits, middle-drag pans, and the wheel zooms.");
 
+  const undoAction = page.locator("#undo-action");
+  const redoAction = page.locator("#redo-action");
+  let historyState = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getHistoryState() ?? null);
+  if (!historyState || historyState.undo !== 0 || historyState.redo !== 0
+    || !await undoAction.isDisabled() || !await redoAction.isDisabled()) {
+    throw new Error(`History should start empty and disable both controls: ${JSON.stringify(historyState)}`);
+  }
+
+  // Exercise add/undo/redo and the Ctrl+Z / Ctrl+Shift+Z shortcuts on an isolated scene.
+  await page.locator("#add-box").click();
+  await page.mouse.move(centerX + 65, centerY + 55);
+  await page.mouse.click(centerX + 65, centerY + 55);
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "1 object",
+    null,
+    { timeout: 5000 }
+  );
+  let historyBodies = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getBodies() ?? []);
+  historyState = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getHistoryState() ?? null);
+  if (historyBodies.length !== 1 || historyBodies[0]?.type !== "box"
+    || !historyState || historyState.undo < 1 || historyState.redo !== 0) {
+    throw new Error(`Adding a box did not create one undoable history entry: ${JSON.stringify({historyBodies,historyState})}`);
+  }
+
+  await undoAction.click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "0 objects",
+    null,
+    { timeout: 5000 }
+  );
+  if (!await undoAction.isDisabled() || await redoAction.isDisabled()) {
+    throw new Error("Undo should return to an empty scene and enable Redo.");
+  }
+
+  await redoAction.click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "1 object",
+    null,
+    { timeout: 5000 }
+  );
+  historyBodies = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getBodies() ?? []);
+  if (historyBodies.length !== 1 || historyBodies[0]?.type !== "box") {
+    throw new Error("Redo did not restore the placed box.");
+  }
+  await page.keyboard.press("Control+Z");
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "0 objects",
+    null,
+    { timeout: 5000 }
+  );
+  await page.keyboard.press("Control+Shift+Z");
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "1 object",
+    null,
+    { timeout: 5000 }
+  );
+  await undoAction.click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "0 objects",
+    null,
+    { timeout: 5000 }
+  );
+  console.log("[smoke] Undo/Redo passed: add, restore, redo-stack state, Ctrl+Z and Ctrl+Shift+Z.");
+
   await page.locator("#add-box").click();
   if (await viewportCanvas.getAttribute("data-placement-mode") !== "box") {
     throw new Error("Selecting Box should enter click-to-place mode.");
@@ -333,6 +397,9 @@ try {
     null,
     { timeout: 5000 }
   );
+  if (!await redoAction.isDisabled()) {
+    throw new Error("Creating a new object after Undo should clear the stale Redo history.");
+  }
 
   const firstSelectedBody = await viewportCanvas.getAttribute("data-selected-body");
   if (!firstSelectedBody || await viewportCanvas.getAttribute("data-placement-mode") !== "none") {
@@ -445,6 +512,21 @@ try {
     }
   }
 
+  const gizmoTransformBeforeUndo = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
+  await undoAction.click();
+  const gizmoTransformAfterUndo = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
+  if (!gizmoTransformBeforeUndo || !gizmoTransformAfterUndo
+    || Math.abs(gizmoTransformBeforeUndo.scale[2] - gizmoTransformAfterUndo.scale[2]) < 0.015) {
+    throw new Error("Undo did not revert the most recent Scale Z gizmo drag.");
+  }
+  await redoAction.click();
+  const gizmoTransformAfterRedo = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
+  if (!gizmoTransformAfterRedo
+    || Math.abs(gizmoTransformAfterRedo.scale[2] - gizmoTransformBeforeUndo.scale[2]) > 0.015) {
+    throw new Error("Redo did not restore the Scale Z gizmo drag.");
+  }
+  console.log("[smoke] TransformControls gizmo drag Undo/Redo passed.");
+
   // The inspector must edit the selected object and keep Jolt-backed transforms in sync.
   if (!await page.locator("#inspector-content").isVisible()
     || await page.locator("#inspector-object-type").textContent() !== "BOX") {
@@ -473,13 +555,42 @@ try {
   if (Math.abs(yawDegrees - 35) > 0.5) {
     throw new Error(`Object Inspector did not apply Rotation Z: ${yawDegrees} degrees`);
   }
+  await undoAction.click();
+  let rotationAfterUndo = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getBodies()[0]?.quaternion ?? null);
+  const originalInspectorYaw = rotationAfterUndo
+    ? Math.atan2(2 * (rotationAfterUndo[3] * rotationAfterUndo[2] + rotationAfterUndo[0] * rotationAfterUndo[1]),
+      1 - 2 * (rotationAfterUndo[1] * rotationAfterUndo[1] + rotationAfterUndo[2] * rotationAfterUndo[2])) * 180 / Math.PI
+    : Number.NaN;
+  if (!Number.isFinite(originalInspectorYaw) || Math.abs(originalInspectorYaw - 35) < 0.5) {
+    throw new Error("Undo did not revert the Object Inspector rotation.");
+  }
+  await redoAction.click();
+  rotationAfterUndo = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getBodies()[0]?.quaternion ?? null);
+  const redoneInspectorYaw = rotationAfterUndo
+    ? Math.atan2(2 * (rotationAfterUndo[3] * rotationAfterUndo[2] + rotationAfterUndo[0] * rotationAfterUndo[1]),
+      1 - 2 * (rotationAfterUndo[1] * rotationAfterUndo[1] + rotationAfterUndo[2] * rotationAfterUndo[2])) * 180 / Math.PI
+    : Number.NaN;
+  if (!Number.isFinite(redoneInspectorYaw) || Math.abs(redoneInspectorYaw - 35) > 0.5) {
+    throw new Error("Redo did not restore the Object Inspector rotation.");
+  }
 
+  const scaleBeforeInspector = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getBodies()[0]?.scale[0] ?? null);
   await page.locator("#scale-x").fill("1.5");
   await page.locator("#scale-x").press("Tab");
   await delay(40);
   inspectorTransform = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
   if (!inspectorTransform || Math.abs(inspectorTransform.scale[0] - 1.5) > 0.01) {
     throw new Error(`Object Inspector did not apply Scale X: ${JSON.stringify(inspectorTransform)}`);
+  }
+  await undoAction.click();
+  const scaleAfterUndo = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getBodies()[0]?.scale[0] ?? null);
+  if (scaleBeforeInspector === null || scaleAfterUndo === null || Math.abs(scaleAfterUndo - scaleBeforeInspector) > 0.01) {
+    throw new Error(`Undo did not restore the previous inspector scale: ${scaleAfterUndo} vs ${scaleBeforeInspector}`);
+  }
+  await redoAction.click();
+  const scaleAfterRedo = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getBodies()[0]?.scale[0] ?? null);
+  if (scaleAfterRedo === null || Math.abs(scaleAfterRedo - 1.5) > 0.01) {
+    throw new Error(`Redo did not restore the inspector scale: ${scaleAfterRedo}`);
   }
 
   await page.locator("#physics-friction").fill("0.25");
@@ -492,7 +603,21 @@ try {
     || Math.abs(nativeMaterial.restitution - 0.75) > 0.001) {
     throw new Error(`Object Inspector did not update native Jolt material values: ${JSON.stringify(nativeMaterial)}`);
   }
-  console.log("[smoke] Object Inspector passed: selected-object identity, editable transforms, scale and native Jolt material properties.");
+  await undoAction.click();
+  let historyMaterial = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getBodies()[0] ?? null);
+  if (!historyMaterial
+    || Math.abs(historyMaterial.friction - 0.25) > 0.001
+    || Math.abs(historyMaterial.restitution - 0.02) > 0.001) {
+    throw new Error(`Undo did not restore the previous physics material: ${JSON.stringify(historyMaterial)}`);
+  }
+  await redoAction.click();
+  historyMaterial = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getBodies()[0] ?? null);
+  if (!historyMaterial
+    || Math.abs(historyMaterial.friction - 0.25) > 0.001
+    || Math.abs(historyMaterial.restitution - 0.75) > 0.001) {
+    throw new Error(`Redo did not restore the edited physics material: ${JSON.stringify(historyMaterial)}`);
+  }
+  console.log("[smoke] Object Inspector passed: selected-object identity, editable transforms, scale, native Jolt materials, and material Undo/Redo.");
 
   await page.locator("#add-sphere").click();
   if (await viewportCanvas.getAttribute("data-placement-mode") !== "sphere") {
@@ -518,6 +643,23 @@ try {
     || await page.locator("#inspector-content").isVisible()) {
     throw new Error("Deleting the selected object should return the inspector to its empty state.");
   }
+  await undoAction.click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "2 objects",
+    null,
+    { timeout: 5000 }
+  );
+  if (await page.locator("#inspector-object-type").textContent() !== "SPHERE") {
+    throw new Error("Undoing deletion should restore and reselect the deleted sphere.");
+  }
+  await redoAction.click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "1 object"
+      && !document.querySelector("#viewport canvas")?.dataset.selectedBody,
+    null,
+    { timeout: 5000 }
+  );
+  console.log("[smoke] Delete Undo/Redo passed and restored selection correctly.");
 
   await page.locator("#add-sphere").click();
   await page.mouse.move(centerX + 230, centerY + 80);
@@ -569,6 +711,22 @@ try {
   if (!await page.locator("#inspector-empty").isVisible()) {
     throw new Error("Clearing the scene should leave the inspector in its empty state.");
   }
+  await undoAction.click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "2 objects",
+    null,
+    { timeout: 5000 }
+  );
+  if (await page.locator("#inspector-object-type").textContent() !== "SPHERE") {
+    throw new Error("Undoing Clear should restore the prior scene and selected object.");
+  }
+  await redoAction.click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "0 objects",
+    null,
+    { timeout: 5000 }
+  );
+  console.log("[smoke] Clear-scene Undo/Redo passed.");
 
   // Platforms and ramps are editor-placeable static bodies, not falling primitives.
   await page.locator("#add-platform").click();
@@ -589,6 +747,22 @@ try {
   let selectedMotionType = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getMotionType() ?? null);
   if (selectedMotionType !== "static") {
     throw new Error(`Platforms must use static Jolt bodies; received ${selectedMotionType}.`);
+  }
+  await undoAction.click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "0 objects",
+    null,
+    { timeout: 5000 }
+  );
+  await redoAction.click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "1 object",
+    null,
+    { timeout: 5000 }
+  );
+  selectedMotionType = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getMotionType() ?? null);
+  if (selectedMotionType !== "static") {
+    throw new Error("Redo must recreate a platform as a native static Jolt body.");
   }
   const platformBeforeRun = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
   await page.locator("#run-simulation").click();
@@ -626,6 +800,22 @@ try {
   if (selectedMotionType !== "static") {
     throw new Error(`Ramps must use static Jolt bodies; received ${selectedMotionType}.`);
   }
+  await undoAction.click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "0 objects",
+    null,
+    { timeout: 5000 }
+  );
+  await redoAction.click();
+  await page.waitForFunction(
+    () => document.querySelector("#body-count")?.textContent === "1 object",
+    null,
+    { timeout: 5000 }
+  );
+  selectedMotionType = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getMotionType() ?? null);
+  if (selectedMotionType !== "static") {
+    throw new Error("Redo must recreate a ramp as a native static Jolt body.");
+  }
   const rampBeforeRun = await page.evaluate(() => window.__DRAWN_TO_MOTION_TEST__?.getTransform() ?? null);
   if (!rampBeforeRun) throw new Error("The placed ramp has no transform.");
   const [rampQx, rampQy, rampQz, rampQw] = rampBeforeRun.quaternion;
@@ -655,7 +845,7 @@ try {
   if (pageErrors.length > 0) {
     throw new Error(`Browser reported errors in the main workspace:\\n${pageErrors.join("\\n")}`);
   }
-  console.log("[smoke] Main workspace passed: click-to-place, selection, transform-mode switching, deletion, run, pause, clear, static platforms and ramps.");
+  console.log("[smoke] Main workspace passed: editor history, object placement, transforms, deletion, clear, simulation, static platforms and ramps.");
 
 } finally {
   // Stop the browser process and preview server even if an assertion fails.
