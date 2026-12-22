@@ -18,7 +18,7 @@ if (!stage || !recordButton || !raceAgainButton || !recordStatus || !progressFil
 const OUTPUT_WIDTH = 720;
 const OUTPUT_HEIGHT = 1280;
 const RECORD_FPS = 30;
-const RACE_SECONDS = 25.5;
+const RACE_SECONDS = new URLSearchParams(window.location.search).get("test") === "1" ? 3.5 : 25.5;
 const TAU = Math.PI * 2;
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
@@ -287,6 +287,7 @@ let countdownTimeout: number | null = null;
 let previousFrame = performance.now();
 
 function startRace(): void {
+  stage.dataset.raceState = "racing";
   raceNumber += 1;
   raceWinner = nextWinner;
   nextWinner = 1 - nextWinner;
@@ -387,6 +388,7 @@ function updateRace(now: number, delta: number): void {
   if (winnerDropStart === null && Math.max(p0, p1) >= 0.996) winnerDropStart = activeElapsed;
   if (winnerDropStart !== null && loserDropStart !== null && activeElapsed - loserDropStart > 0.72) {
     raceFinished = true;
+    stage.dataset.raceState = "finished";
     marbles[0]!.group.visible = false;
     marbles[1]!.group.visible = false;
     finishPanel.hidden = false;
