@@ -882,8 +882,8 @@ function updateRace(now: number, delta: number): void {
   camera.position.lerp(desiredCamera, 1 - Math.pow(0.001, delta));
   camera.lookAt(lookTarget);
   ambientGlow.position.copy(midpoint).add(new THREE.Vector3(0, 9, -5));
-  cyanLight.intensity = 82 + Math.sin(now * 0.003) * 12;
-  pinkLight.intensity = 76 + Math.cos(now * 0.0032) * 12;
+  cyanLight.intensity = 19 + Math.sin(now * 0.003) * 3;
+  pinkLight.intensity = 17 + Math.cos(now * 0.0032) * 3;
 }
 
 let animationFrame = 0;
