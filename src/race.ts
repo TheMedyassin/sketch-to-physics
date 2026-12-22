@@ -107,9 +107,9 @@ function pushPoint(points: THREE.Vector3[], x: number, y: number, z: number): vo
 // a second loop, a glass tunnel and a shrinking spiral funnel.
 function createCourseCurve(): THREE.CatmullRomCurve3 {
   const points: THREE.Vector3[] = [
-    new THREE.Vector3(0, 52, 10),
-    new THREE.Vector3(0, 43, 0),
-    new THREE.Vector3(-3, 30, -15),
+    new THREE.Vector3(0, 34, 10),
+    new THREE.Vector3(0, 29.5, 0),
+    new THREE.Vector3(-3, 22, -15),
     new THREE.Vector3(-7, 16, -29),
     new THREE.Vector3(-4.2, 10.2, -34),
     new THREE.Vector3(-1.2, 8.15, -39),
@@ -743,8 +743,63 @@ let renderFpsWindowStart = performance.now();
 let lastRenderFps = 0;
 let lastTelemetryAt = performance.now();
 
-const channelPosition = channelGeometry.getAttribute("position").array as Float32Array;
-const channelIndices = new Uint32Array(channelGeometry.index!.array);
+const COLLISION_SEGMENTS = 560;
+
+function addSegmentedPhysicalChannel(world: RAPIER.World, fixedTrack: RAPIER.RigidBody): number {
+  const orientationMatrix = new THREE.Matrix4();
+  const orientationQuaternion = new THREE.Quaternion();
+  let colliderCount = 0;
+
+  for (let i = 0; i < COLLISION_SEGMENTS; i += 1) {
+    const startFrame = frameAt(i / COLLISION_SEGMENTS);
+    const endFrame = frameAt((i + 1) / COLLISION_SEGMENTS);
+    const frame = frameAt((i + 0.5) / COLLISION_SEGMENTS);
+    const segmentLength = startFrame.point.distanceTo(endFrame.point);
+    // Adjacent boxes overlap by approximately 24% to avoid hairline gaps
+    // while keeping collision edges short enough to follow the vertical loops.
+    const halfLength = segmentLength * 0.62 + 0.02;
+
+    // Three.js course frames use side/up/tangent with a left-handed basis.
+    // Rapier's cuboid rotation must be a proper rotation, so local +Z follows
+    // the reverse tangent. The cuboids are symmetric along Z.
+    orientationMatrix.makeBasis(
+      frame.side,
+      frame.up,
+      frame.tangent.clone().negate()
+    );
+    orientationQuaternion.setFromRotationMatrix(orientationMatrix);
+    const rotation = {
+      x: orientationQuaternion.x,
+      y: orientationQuaternion.y,
+      z: orientationQuaternion.z,
+      w: orientationQuaternion.w
+    };
+
+    const floorCenter = frame.point;
+    const floor = RAPIER.ColliderDesc.cuboid(1.72, 0.08, halfLength)
+      .setTranslation(floorCenter.x, floorCenter.y, floorCenter.z)
+      .setRotation(rotation)
+      .setFriction(0.28)
+      .setRestitution(0.01);
+    world.createCollider(floor, fixedTrack);
+    colliderCount += 1;
+
+    for (const sign of [-1, 1]) {
+      const wallCenter = frame.point.clone()
+        .addScaledVector(frame.side, sign * 1.80)
+        .addScaledVector(frame.up, 0.765);
+      const wall = RAPIER.ColliderDesc.cuboid(0.08, 0.685, halfLength)
+        .setTranslation(wallCenter.x, wallCenter.y, wallCenter.z)
+        .setRotation(rotation)
+        .setFriction(0.32)
+        .setRestitution(0.01);
+      world.createCollider(wall, fixedTrack);
+      colliderCount += 1;
+    }
+  }
+
+  return colliderCount;
+}
 
 async function initialisePhysics(): Promise<void> {
   await RAPIER.init();
@@ -755,10 +810,7 @@ async function initialisePhysics(): Promise<void> {
   physicsWorld.integrationParameters.numInternalPgsIterations = 2;
 
   const fixedTrack = physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-  const trackCollider = RAPIER.ColliderDesc.trimesh(channelPosition, channelIndices)
-    .setFriction(0.22)
-    .setRestitution(0.015);
-  physicsWorld.createCollider(trackCollider, fixedTrack);
+  const physicalColliderCount = addSegmentedPhysicalChannel(physicsWorld, fixedTrack);
 
   for (let index = 0; index < marbles.length; index += 1) {
     const marble = marbles[index]!;
@@ -772,7 +824,7 @@ async function initialisePhysics(): Promise<void> {
         .setTranslation(startPosition.x, startPosition.y, startPosition.z)
         .setCanSleep(false)
         .setCcdEnabled(true)
-        .setLinearDamping(0.015)
+        .setLinearDamping(0.06)
         .setAngularDamping(0.012)
     );
     physicsWorld.createCollider(
@@ -802,6 +854,8 @@ async function initialisePhysics(): Promise<void> {
   stage.dataset.physicsEngine = "Rapier";
   stage.dataset.physicsReady = "true";
   stage.dataset.physicsBodies = "2 dynamic marbles + 1 static track";
+  stage.dataset.physicsColliderCount = String(physicalColliderCount);
+  stage.dataset.physicsTrackShape = "overlapping-oriented-channel-segments";
   stage.dataset.trackQuality = "vertical-engineering-v3";
   stage.dataset.trackLength = courseLength.toFixed(1);
   stage.dataset.trackSamples = String(COURSE_SAMPLES);
