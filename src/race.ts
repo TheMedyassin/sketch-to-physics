@@ -278,10 +278,12 @@ function makeChannelGeometry(): THREE.BufferGeometry {
   // A shallow U-shaped cross-section. The flat centre supports rolling while
   // the angled shoulders return lateral motion toward the middle of the lane.
   const crossSection: Array<[number, number]> = [
+    [-2.15, 2.70],
     [-2.15, 1.65],
     [-0.85, 0.08],
     [0.85, 0.08],
-    [2.15, 1.65]
+    [2.15, 1.65],
+    [2.15, 2.70]
   ];
   for (const frame of courseFrames) {
     for (const [sideOffset, upOffset] of crossSection) {
@@ -428,7 +430,7 @@ trackGroup.add(channelMesh);
 
 for (const sign of [-1, 1]) {
   const upperRail = new THREE.Mesh(
-    new THREE.TubeGeometry(createOffsetCurve(0, 1, sign * 2.15, 1.65), 640, 0.12, 10, false),
+    new THREE.TubeGeometry(createOffsetCurve(0, 1, sign * 2.15, 2.70), 640, 0.12, 10, false),
     railMaterial
   );
   upperRail.castShadow = true;
@@ -454,7 +456,9 @@ for (const [start, end] of dividerRanges) {
 
 // Transparent containment tunnels mark the fast sections and keep the track
 // visually readable without turning the entire course into one glass tube.
-const tunnelRanges: Array<[number, number]> = [[0.2, 0.27], [0.48, 0.54], [0.72, 0.78]];
+const tunnelRanges: Array<[number, number]> = [
+  [0.085, 0.18], [0.2, 0.27], [0.48, 0.54], [0.60, 0.71], [0.72, 0.78]
+];
 for (const [start, end] of tunnelRanges) {
   const points: THREE.Vector3[] = [];
   const count = Math.max(48, Math.ceil((end - start) * 300));
@@ -748,7 +752,7 @@ let renderFpsWindowStart = performance.now();
 let lastRenderFps = 0;
 let lastTelemetryAt = performance.now();
 
-const COLLISION_SEGMENTS = 240;
+const COLLISION_SEGMENTS = 210;
 
 function addSegmentedPhysicalChannel(world: RAPIER.World, fixedTrack: RAPIER.RigidBody): number {
   const orientationMatrix = new THREE.Matrix4();
@@ -762,7 +766,7 @@ function addSegmentedPhysicalChannel(world: RAPIER.World, fixedTrack: RAPIER.Rig
     const segmentLength = startFrame.point.distanceTo(endFrame.point);
     // Adjacent boxes overlap by approximately 24% to avoid hairline gaps
     // while keeping collision edges short enough to follow the vertical loops.
-    const halfLength = segmentLength * 0.74 + 0.05;
+    const halfLength = segmentLength * 0.74 + 0.06;
 
     // Three.js course frames use side/up/tangent with a left-handed basis.
     // Rapier's cuboid rotation must be a proper rotation, so local +Z follows
@@ -813,6 +817,33 @@ function addSegmentedPhysicalChannel(world: RAPIER.World, fixedTrack: RAPIER.Rig
         .setFriction(0.22)
         .setRestitution(0.01);
       world.createCollider(shoulder, fixedTrack);
+      colliderCount += 1;
+
+      // Raised containment flange at the outside of the trough.
+      const wallCenter = frame.point.clone()
+        .addScaledVector(frame.side, sign * 2.15)
+        .addScaledVector(frame.up, 2.175);
+      const wall = RAPIER.ColliderDesc.cuboid(0.10, 0.55, halfLength)
+        .setTranslation(wallCenter.x, wallCenter.y, wallCenter.z)
+        .setRotation(rotation)
+        .setFriction(0.16)
+        .setRestitution(0.01);
+      world.createCollider(wall, fixedTrack);
+      colliderCount += 1;
+    }
+
+    // Close the tube over the two vertical-loop ranges. A roof is essential
+    // when gravity points away from the running surface near the loop crowns.
+    const inFirstLoop = i / COLLISION_SEGMENTS >= 0.085 && i / COLLISION_SEGMENTS <= 0.18;
+    const inSecondLoop = i / COLLISION_SEGMENTS >= 0.60 && i / COLLISION_SEGMENTS <= 0.71;
+    if (inFirstLoop || inSecondLoop) {
+      const roofCenter = frame.point.clone().addScaledVector(frame.up, 2.70);
+      const roof = RAPIER.ColliderDesc.cuboid(2.15, 0.10, halfLength)
+        .setTranslation(roofCenter.x, roofCenter.y, roofCenter.z)
+        .setRotation(rotation)
+        .setFriction(0.16)
+        .setRestitution(0.01);
+      world.createCollider(roof, fixedTrack);
       colliderCount += 1;
     }
   }
@@ -874,7 +905,7 @@ async function initialisePhysics(): Promise<void> {
   stage.dataset.physicsReady = "true";
   stage.dataset.physicsBodies = "2 dynamic marbles + 1 static track";
   stage.dataset.physicsColliderCount = String(physicalColliderCount);
-  stage.dataset.physicsTrackShape = "inward-banked-u-channel";
+  stage.dataset.physicsTrackShape = "raised-inward-banked-u-channel-with-loop-roofs";
   stage.dataset.trackQuality = "vertical-engineering-v4-u-channel";
   stage.dataset.trackLength = courseLength.toFixed(1);
   stage.dataset.trackSamples = String(COURSE_SAMPLES);
