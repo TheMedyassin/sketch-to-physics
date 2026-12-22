@@ -43,7 +43,7 @@ renderer.setPixelRatio(1);
 renderer.setSize(WIDTH, HEIGHT, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
+renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.domElement.className = "race-canvas";
@@ -84,8 +84,8 @@ let previousFrame = performance.now();
 let animationDisposed = false;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color("#080e14");
-scene.fog = new THREE.FogExp2("#080e14", 0.0028);
+scene.background = new THREE.Color("#111a20");
+scene.fog = new THREE.FogExp2("#111a20", 0.0022);
 scene.environmentIntensity = 0.8;
 
 const camera = new THREE.PerspectiveCamera(43, WIDTH / HEIGHT, 0.1, 360);
@@ -96,8 +96,8 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 pmrem.dispose();
 
-scene.add(new THREE.HemisphereLight("#e3edf2", "#26313a", 1.25));
-const keyLight = new THREE.DirectionalLight("#fff2d9", 3.4);
+scene.add(new THREE.HemisphereLight("#e3edf2", "#26313a", 1.05));
+const keyLight = new THREE.DirectionalLight("#fff2d9", 2.7);
 keyLight.position.set(-28, 66, 34);
 keyLight.castShadow = true;
 keyLight.shadow.mapSize.set(1024, 1024);
@@ -110,10 +110,10 @@ keyLight.shadow.camera.bottom = -62;
 keyLight.shadow.bias = -0.00015;
 keyLight.shadow.normalBias = 0.035;
 scene.add(keyLight);
-const coolFill = new THREE.DirectionalLight("#8ab8d2", 1.35);
+const coolFill = new THREE.DirectionalLight("#8ab8d2", 1.05);
 coolFill.position.set(28, 26, -92);
 scene.add(coolFill);
-const rimLight = new THREE.DirectionalLight("#d5e8f0", 1.2);
+const rimLight = new THREE.DirectionalLight("#d5e8f0", 0.9);
 rimLight.position.set(0, 38, -126);
 scene.add(rimLight);
 
@@ -123,11 +123,11 @@ const warmGlow = new THREE.PointLight("#d6a86e", 32, 34, 2);
 scene.add(cyanGlow, magentaGlow, warmGlow);
 
 const metal = new THREE.MeshPhysicalMaterial({
-  color: "#a8b4ba",
-  metalness: 0.82,
-  roughness: 0.24,
-  clearcoat: 0.55,
-  clearcoatRoughness: 0.22,
+  color: "#7f8d94",
+  metalness: 0.78,
+  roughness: 0.29,
+  clearcoat: 0.48,
+  clearcoatRoughness: 0.25,
   side: THREE.DoubleSide
 });
 const darkSteel = new THREE.MeshStandardMaterial({
@@ -332,7 +332,7 @@ function buildLaneCurve(sign: number): THREE.CatmullRomCurve3 {
   for (let i = 0; i <= SAMPLE_COUNT; i += 1) {
     const t = i / SAMPLE_COUNT;
     const point = centreCurve.getPointAt(t);
-    const offset = sign * 0.94;
+    const offset = sign * 1.05;
     point.addScaledVector(centreFrames.sides[i]!, offset);
     points.push(point);
   }
@@ -347,11 +347,13 @@ type ChannelBuild = { geometry: THREE.BufferGeometry; samples: THREE.Vector3[] }
 function buildChannel(curve: THREE.CatmullRomCurve3): ChannelBuild {
   const segments = TRACK_SEGMENTS;
   const frames = computeTransportedFrames(curve, segments);
+  // Narrow, deep machined channels: enough floor width for a 0.72-unit
+  // marble, with raised retaining walls and a visible gap between race lanes.
   const profile: Array<[number, number]> = [
-    [-0.82, -0.22], [-0.88, 0.18], [-0.74, 0.56], [-0.56, 0.58],
-    [-0.50, 0.12], [0.50, 0.12], [0.56, 0.58], [0.74, 0.56],
-    [0.88, 0.18], [0.82, -0.22], [0.60, -0.30], [0.46, -0.08],
-    [-0.46, -0.08], [-0.60, -0.30]
+    [-0.64, -0.22], [-0.72, 0.14], [-0.61, 0.48], [-0.46, 0.50],
+    [-0.42, 0.12], [0.42, 0.12], [0.46, 0.50], [0.61, 0.48],
+    [0.72, 0.14], [0.64, -0.22], [0.49, -0.30], [0.42, -0.08],
+    [-0.42, -0.08], [-0.49, -0.30]
   ];
   const positions: number[] = [];
   const indices: number[] = [];
@@ -417,8 +419,8 @@ function makeEdgeCurve(curve: THREE.CatmullRomCurve3, sign: number): THREE.Catmu
   const points: THREE.Vector3[] = [];
   for (let i = 0; i <= 420; i += 1) {
     const point = curve.getPointAt(i / 420);
-    point.addScaledVector(frames.ups[i]!, 0.53);
-    point.addScaledVector(frames.sides[i]!, sign * 0.73);
+    point.addScaledVector(frames.ups[i]!, 0.45);
+    point.addScaledVector(frames.sides[i]!, sign * 0.60);
     points.push(point);
   }
   return new THREE.CatmullRomCurve3(points, false, "centripetal", 0.35);
