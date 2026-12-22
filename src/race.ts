@@ -59,7 +59,7 @@ scene.fog = new THREE.FogExp2("#090f15", 0.00115);
 scene.environmentIntensity = 0.72;
 
 const camera = new THREE.PerspectiveCamera(58, OUTPUT_WIDTH / OUTPUT_HEIGHT, 0.1, 900);
-camera.position.set(40, 140, 340);
+camera.position.set(28, 52, 32);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.035).texture;
@@ -111,6 +111,8 @@ function createCourseCurve(): THREE.CatmullRomCurve3 {
     new THREE.Vector3(0, 43, 0),
     new THREE.Vector3(-3, 30, -15),
     new THREE.Vector3(-7, 16, -29),
+    new THREE.Vector3(-4.2, 10.2, -34),
+    new THREE.Vector3(-1.2, 8.15, -39),
     new THREE.Vector3(0, 7.8, -42)
   ];
 
@@ -902,16 +904,16 @@ function updateCamera(delta: number): void {
     ? visibleMarbles.reduce((sum, marble) => sum + marble.progress, 0) / visibleMarbles.length
     : 1;
   const frame = frameAt(averageProgress);
-  const overview = raceStartedAt === null || performance.now() - raceStartedAt < 2100;
+  const overview = raceStartedAt === null || performance.now() - raceStartedAt < 2400;
   const wideShot = averageProgress < 0.24;
   const desiredPosition = overview
-    ? new THREE.Vector3(40, 140, 340)
+    ? new THREE.Vector3(28, 52, 32)
     : midpoint.clone()
       .add(new THREE.Vector3(0, wideShot ? 21 : 13.5, 0))
       .addScaledVector(frame.side, wideShot ? 9 : 6)
       .addScaledVector(frame.tangent, wideShot ? -34 : -23);
   const target = overview
-    ? new THREE.Vector3(0, 8, -145)
+    ? new THREE.Vector3(0, 15, -48)
     : midpoint.clone()
       .addScaledVector(frame.tangent, wideShot ? 9.5 : 6.5)
       .addScaledVector(frame.up, 0.5);
