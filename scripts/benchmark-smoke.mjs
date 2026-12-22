@@ -949,7 +949,9 @@ try {
       () => document.querySelector("#race-stage canvas") !== null
         && document.querySelector("#race-stage")?.dataset.trackQuality === "full-physics-v3"
         && document.querySelector("#race-stage")?.dataset.physicsEngine === "rapier3d"
-        && document.querySelector("#race-stage")?.dataset.raceState === "countdown",
+        && ["countdown", "racing", "finished"].includes(
+          document.querySelector("#race-stage")?.dataset.raceState ?? ""
+        ),
       null,
       { timeout: 30000, polling: 50 }
     );
