@@ -359,8 +359,10 @@ function buildRollingSamples(curve: THREE.CatmullRomCurve3): THREE.Vector3[] {
   const samples: THREE.Vector3[] = [];
   for (let i = 0; i <= SAMPLE_COUNT; i += 1) {
     const point = curve.getPointAt(i / SAMPLE_COUNT);
-    // The sphere centre is one radius above the channel's real inner floor.
-    point.addScaledVector(frames.ups[i]!, -0.08 + MARBLE_RADIUS + 0.002);
+    // The channel's inner rolling floor is the two-point profile edge at
+    // normal offset +0.12. Place the sphere centre one radius above that face;
+    // using the outer underside (-0.08) embeds the marble by 0.20 units.
+    point.addScaledVector(frames.ups[i]!, 0.12 + MARBLE_RADIUS + 0.002);
     samples.push(point);
   }
   return samples;
