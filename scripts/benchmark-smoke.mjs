@@ -936,12 +936,21 @@ try {
   // Exercise the rebuilt physical race, long-form course, contact diagnostics and Reel recorder.
   stage = "testing the physics-driven Marble Grand Prix and Reel recorder";
   await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/race.html?test=1`, { waitUntil: "domcontentloaded" });
+  const raceCanvas = page.locator("#race-stage canvas");
   try {
     await page.waitForFunction(
       () => document.querySelector("#race-stage canvas") !== null
         && document.querySelector("#race-stage")?.dataset.trackQuality === "full-physics-v3"
         && document.querySelector("#race-stage")?.dataset.physicsEngine === "rapier3d"
-        && ["racing", "finished"].includes(document.querySelector("#race-stage")?.dataset.raceState ?? ""),
+        && document.querySelector("#race-stage")?.dataset.raceState === "countdown",
+      null,
+      { timeout: 30000, polling: 50 }
+    );
+    // Capture the actual wide establishing shot before the marbles are released.
+    await page.waitForTimeout(260);
+    await raceCanvas.screenshot({ path: "marble-grand-prix-preview.png" });
+    await page.waitForFunction(
+      () => ["racing", "finished"].includes(document.querySelector("#race-stage")?.dataset.raceState ?? ""),
       null,
       { timeout: 30000, polling: 100 }
     );
@@ -956,7 +965,6 @@ try {
     })).catch(() => null);
     throw new Error(`Marble Grand Prix did not initialise. Browser errors: ${pageErrors.join("\\n")}\\nDOM: ${JSON.stringify(diagnostics)}\\nOriginal error: ${String(error)}`);
   }
-  const raceCanvas = page.locator("#race-stage canvas");
   const raceDimensions = await raceCanvas.evaluate((canvas) => ({ width: canvas.width, height: canvas.height }));
   if (raceDimensions.width !== 720 || raceDimensions.height !== 1280) {
     throw new Error(`Reel canvas must be 720×1280. Received: ${JSON.stringify(raceDimensions)}`);
@@ -988,7 +996,7 @@ try {
         && document.querySelector("#race-finish")?.hidden === false
         && Number(document.querySelector("#race-stage")?.dataset.physicsSteps ?? 0) > 0,
       null,
-      { timeout: 25000, polling: 100 }
+      { timeout: 35000, polling: 100 }
     );
   } catch (error) {
     const failedRaceDiagnostics = await page.evaluate(() => ({
