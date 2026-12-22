@@ -107,12 +107,13 @@ function pushPoint(points: THREE.Vector3[], x: number, y: number, z: number): vo
 // a second loop, a glass tunnel and a shrinking spiral funnel.
 function createCourseCurve(): THREE.CatmullRomCurve3 {
   const points: THREE.Vector3[] = [
+    // Straight, progressively graded launch ramp: no lateral S-bend at speed.
     new THREE.Vector3(0, 34, 10),
-    new THREE.Vector3(0, 29.5, 0),
-    new THREE.Vector3(-3, 22, -15),
-    new THREE.Vector3(-7, 16, -29),
-    new THREE.Vector3(-4.2, 10.2, -34),
-    new THREE.Vector3(-1.2, 8.15, -39),
+    new THREE.Vector3(0, 30, 2),
+    new THREE.Vector3(0, 24, -10),
+    new THREE.Vector3(0, 18, -23),
+    new THREE.Vector3(0, 12, -34),
+    new THREE.Vector3(0, 8.2, -40),
     new THREE.Vector3(0, 7.8, -42)
   ];
 
