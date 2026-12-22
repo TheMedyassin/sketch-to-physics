@@ -236,9 +236,18 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   const loopCentreY = 36.5;
   const loopCentreZ = -25;
   const loopStartAngle = Math.PI * 1.5;
-  appendParametric(points, 180, (t) => {
+  const loopShapePower = 0.8;
+  const signedPower = (value: number) => Math.sign(value) * Math.pow(Math.abs(value), loopShapePower);
+  // A rounded-square/superellipse loop has a nearly flat-curvature tangent at
+  // the entry and exit. This blends the straight chute into the loop instead
+  // of hitting a sudden 1/R curvature step at the tangent point.
+  appendParametric(points, 240, (t) => {
     const angle = loopStartAngle + Math.PI * 2 * t;
-    return vector(0, loopCentreY - loopRadius * Math.cos(angle), loopCentreZ - loopRadius * Math.sin(angle));
+    return vector(
+      0,
+      loopCentreY - loopRadius * signedPower(Math.cos(angle)),
+      loopCentreZ - loopRadius * signedPower(Math.sin(angle))
+    );
   });
 
   // The loop returns to its tangent-side entry. Drop below the loop, move
