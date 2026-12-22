@@ -680,7 +680,7 @@ holeGlow.position.set(finishPoint.x, finishPoint.y + 1.4, finishPoint.z);
 scene.add(holeGlow);
 
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMappingExposure = 1.02;
 stage.dataset.trackQuality = "cinematic-industrial-v2";
 
