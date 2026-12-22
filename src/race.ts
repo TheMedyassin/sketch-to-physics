@@ -76,6 +76,8 @@ let trackColliders: any[] = [];
 let trackContactChecks = [0, 0];
 let trackContactFrames = [0, 0];
 let trackContactBins: number[][] = [Array(24).fill(0), Array(24).fill(0)];
+let trackTouching = [false, false];
+let raceTrace: Array<{ elapsed: number; marbles: Array<{ x: number; y: number; z: number; vx: number; vy: number; vz: number; progress: number; touchingTrack: boolean }> }> = [];
 let marbleMeshes: THREE.Group[] = [];
 let laneCurves: THREE.CatmullRomCurve3[] = [];
 let laneSamples: THREE.Vector3[][] = [];
@@ -817,7 +819,14 @@ async function createPhysics(): Promise<void> {
     if (!indexArray) throw new Error("The race channel collision mesh has no triangle indices.");
     const vertices = new Float32Array(positionArray);
     const indices = new Uint32Array(Array.from(indexArray));
-    const colliderDesc = RAPIER.ColliderDesc.trimesh(vertices, indices)
+    // The channel surface is a long stitched triangle mesh. Correct internal-edge
+    // contact normals on both sides so adjacent tessellation seams cannot kick
+    // a rolling marble out of the channel at high speed.
+    const colliderDesc = RAPIER.ColliderDesc.trimesh(
+      vertices,
+      indices,
+      RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES_TWO_SIDED
+    )
       .setFriction(0.72)
       .setRestitution(0.018);
     trackColliders.push(physicsWorld.createCollider(colliderDesc, fixedTrackBody));
@@ -871,6 +880,8 @@ function resetRace(): void {
   trackContactChecks = [0, 0];
   trackContactFrames = [0, 0];
   trackContactBins = [Array(24).fill(0), Array(24).fill(0)];
+  trackTouching = [false, false];
+  raceTrace = [];
   finishPanel.hidden = true;
   countdown.classList.remove("is-visible");
   countdown.textContent = TEST_MODE ? "GO" : "3";
@@ -1013,11 +1024,30 @@ function updateRace(now: number, delta: number): void {
     for (let i = 0; i < marbleBodies.length; i += 1) {
       trackContactChecks[i] += 1;
       const bin = Math.min(23, Math.max(0, Math.floor(progress[i]! * 24)));
-      if (hasTrackContact(i)) {
+      trackTouching[i] = hasTrackContact(i);
+      if (trackTouching[i]) {
         trackContactFrames[i] += 1;
         trackContactBins[i]![bin] += 1;
       }
     }
+    raceTrace.push({
+      elapsed: Number(raceElapsed.toFixed(3)),
+      marbles: marbleBodies.map((body, index) => {
+        const position = body.translation();
+        const velocity = body.linvel();
+        return {
+          x: Number(position.x.toFixed(3)),
+          y: Number(position.y.toFixed(3)),
+          z: Number(position.z.toFixed(3)),
+          vx: Number(velocity.x.toFixed(3)),
+          vy: Number(velocity.y.toFixed(3)),
+          vz: Number(velocity.z.toFixed(3)),
+          progress: Number(progress[index]!.toFixed(4)),
+          touchingTrack: trackTouching[index]!
+        };
+      })
+    });
+    if (raceTrace.length > 90) raceTrace.shift();
   }
   const averageProgress = (progress[0]! + progress[1]!) * 0.5;
   progressFill.style.width = (averageProgress * 100).toFixed(1) + "%";
@@ -1198,6 +1228,7 @@ async function boot(): Promise<void> {
         trackContactCoverage: trackContactBins.map((bins) => bins.filter((count) => count > 0).length),
         trackContactBins: trackContactBins.map((bins) => [...bins])
       }),
+      getTrace: () => raceTrace.slice(-60),
       getMarbles: () => marbleBodies.map((body, index) => {
         const position = body.translation();
         const pathSample = lastSampleIndices[index]!;
