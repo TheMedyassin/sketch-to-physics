@@ -984,15 +984,33 @@ try {
     throw new Error(`The rebuild did not expose its required course and physics profile: ${JSON.stringify(courseDiagnostics)}`);
   }
 
-  await page.waitForFunction(
-    () => Number(document.querySelector("#race-stage")?.dataset.renderFps ?? 0) > 0
-      && Math.max(
-        Number(document.querySelector("#race-stage")?.dataset.cyanProgress ?? 0),
-        Number(document.querySelector("#race-stage")?.dataset.magentaProgress ?? 0)
-      ) >= 0.11,
-    null,
-    { timeout: 45000, polling: 100 }
-  );
+  try {
+    await page.waitForFunction(
+      () => Number(document.querySelector("#race-stage")?.dataset.renderFps ?? 0) > 0
+        && (
+          Math.max(
+            Number(document.querySelector("#race-stage")?.dataset.cyanProgress ?? 0),
+            Number(document.querySelector("#race-stage")?.dataset.magentaProgress ?? 0)
+          ) >= 0.11
+          || ["failed", "finished"].includes(document.querySelector("#race-stage")?.dataset.raceState ?? "")
+        ),
+      null,
+      { timeout: 45000, polling: 100 }
+    );
+  } catch (error) {
+    const diagnostics = await raceStage.evaluate((element) => ({
+      state: element.dataset.raceState,
+      fps: element.dataset.renderFps,
+      physicsTime: element.dataset.physicsTime,
+      marbles: ["cyan", "magenta"].map((color) => ({
+        progress: element.dataset[color + "Progress"],
+        speed: element.dataset[color + "Speed"],
+        position: element.dataset[color + "Position"],
+        trackDistance: element.dataset[color + "TrackDistance"]
+      }))
+    })).catch(() => null);
+    throw new Error(`The physical marbles never entered the first 11% of the course. Diagnostics: ${JSON.stringify(diagnostics)}. Original error: ${String(error)}`);
+  }
   await mkdir("artifacts", { recursive: true });
   await raceStage.screenshot({ path: "artifacts/marble-grand-prix-rebuild.png" });
   const raceMotion = await raceStage.evaluate((element) => ({
