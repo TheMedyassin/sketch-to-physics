@@ -7,7 +7,6 @@ import {
   MAX_SAVED_EXPERIMENTS,
   readSavedExperiments,
   writeSavedExperiments,
-  type ExperimentBodySnapshot,
   type ExperimentMotionType,
   type ExperimentObjectType,
   type ExperimentSceneSnapshot,
@@ -129,7 +128,6 @@ type VisibleBody = {
   restitution: number;
 };
 
-type BodySnapshot = ExperimentBodySnapshot;
 type SceneSnapshot = ExperimentSceneSnapshot;
 
 let physicsWorld: JoltPhysicsWorld | null = null;
