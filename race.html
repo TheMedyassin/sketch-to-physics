@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#070b18" />
+    <meta name="description" content="Two marbles. One impossible course. Every race has a new winner." />
+    <title>Marble Grand Prix · Drawn to Motion</title>
+  </head>
+  <body class="race-page">
+    <main class="race-app">
+      <header class="race-topbar">
+        <a class="race-brand" href="./" aria-label="Back to Drawn to Motion">
+          <span class="race-brand-mark"><i></i><i></i><i></i></span>
+          <span>DRAWN TO MOTION <b>/ MARBLE GRAND PRIX</b></span>
+        </a>
+        <span class="race-live"><i></i> LIVE SIMULATION</span>
+      </header>
+      <section class="race-layout">
+        <div class="race-copy">
+          <p class="race-eyebrow">THE VERTICAL RACE SERIES · EPISODE 001</p>
+          <h1>Two marbles.<br /><em>One last hole.</em></h1>
+          <p class="race-subtitle">A spectacular run through the unknown. The finish is never decided until the final drop.</p>
+          <div class="race-stats">
+            <div><strong>2</strong><span>RACERS</span></div>
+            <div><strong>1</strong><span>FINISH HOLE</span></div>
+            <div><strong>∞</strong><span>POSSIBLE DRAMAS</span></div>
+          </div>
+        </div>
+        <div class="race-stage-column">
+          <div class="race-frame" id="race-frame">
+            <div class="race-stage" id="race-stage">
+              <div class="race-hud">
+                <div class="race-hud-brand">MGP <span>01</span></div>
+                <div class="race-progress"><span id="race-progress-fill"></span></div>
+                <div class="race-lap" id="race-phase">GRID · READY</div>
+              </div>
+              <div class="race-countdown" id="race-countdown" aria-live="polite">3</div>
+              <div class="race-finish" id="race-finish" hidden>
+                <span>THE WINNER</span>
+                <strong id="race-winner">CYAN</strong>
+                <small>UNTIL THE VERY LAST DROP.</small>
+              </div>
+              <div class="race-watermark">DRAWN TO MOTION <span>·</span> MARBLE GRAND PRIX</div>
+            </div>
+          </div>
+          <div class="race-controls">
+            <button class="race-button race-record" id="record-race" type="button"><i></i><span>Record Reel</span></button>
+            <button class="race-button race-again" id="race-again" type="button"><span>↻</span> Race again</button>
+            <span class="race-record-status" id="record-status" role="status">Ready to capture · 9:16</span>
+          </div>
+          <p class="race-note">Recording captures the race canvas only · silent video · WebM</p>
+        </div>
+      </section>
+      <footer class="race-footer">
+        <span>BUILT FOR THE UNPREDICTABLE.</span>
+        <a href="./">RETURN TO THE PHYSICS WORKSPACE ↗</a>
+      </footer>
+    </main>
+    <script type="module" src="/src/race.ts"></script>
+  </body>
+</html>
