@@ -52,12 +52,12 @@ export class RacePhysicsWorld {
         file: number,
         line: number
       ) => {
-        console.error(
-          "Jolt race assertion failed: (" +
-          Jolt.UTF8ToString(expression) + ") " +
-          Jolt.UTF8ToString(message) + " at " +
-          Jolt.UTF8ToString(file) + ":" + line
-        );
+        // Avoid relying on non-public WASM helper typings in this diagnostic path.
+        console.error("Jolt race assertion failed at native source line " + line, {
+          expressionPointer: expression,
+          messagePointer: message,
+          filePointer: file
+        });
       };
       settings.mAssertFailedHandler = assertionHandler;
 
