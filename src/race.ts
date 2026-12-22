@@ -80,7 +80,6 @@ let trackContactBins: number[][] = [Array(24).fill(0), Array(24).fill(0)];
 let trackTouching = [false, false];
 let raceTrace: Array<{ elapsed: number; marbles: Array<{ x: number; y: number; z: number; vx: number; vy: number; vz: number; progress: number; touchingTrack: boolean }> }> = [];
 let marbleMeshes: THREE.Group[] = [];
-let laneCurves: THREE.CatmullRomCurve3[] = [];
 let laneSamples: THREE.Vector3[][] = [];
 let lastSampleIndices = [0, 0];
 let physicsAccumulator = 0;
@@ -233,8 +232,8 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
     [0, 32, -25], [0, 29, -26], [0, 28.5, -26.5]
   ], 160);
 
-  const loopRadius = 8;
-  const loopCentreY = 36.5;
+  const loopRadius = 6;
+  const loopCentreY = 34.5;
   const loopCentreZ = -26.5;
   // Enter at the bottom of the loop, travelling horizontally. This is the
   // natural roller-coaster tangent; a vertical side-entry was trapping the
@@ -361,30 +360,16 @@ function computeTransportedFrames(
 
 const centreFrames = computeTransportedFrames(centreCurve, SAMPLE_COUNT);
 
-function buildLaneCurve(sign: number): THREE.CatmullRomCurve3 {
-  const points: THREE.Vector3[] = [];
-  for (let i = 0; i <= SAMPLE_COUNT; i += 1) {
-    const t = i / SAMPLE_COUNT;
-    const point = centreCurve.getPointAt(t);
-    const offset = sign * 1.25;
-    point.addScaledVector(centreFrames.sides[i]!, offset);
-    points.push(point);
-  }
-  return new THREE.CatmullRomCurve3(points, false, "centripetal", 0.34);
-}
-
-laneCurves = [buildLaneCurve(-1), buildLaneCurve(1)];
+const laneSigns = [-1, 1];
 const START_SAMPLE_INDEX = Math.max(1, Math.floor(SAMPLE_COUNT * 0.012));
 
-function buildRollingSamples(curve: THREE.CatmullRomCurve3): THREE.Vector3[] {
-  const frames = computeTransportedFrames(curve, SAMPLE_COUNT);
+function buildRollingSamples(sign: number): THREE.Vector3[] {
   const samples: THREE.Vector3[] = [];
   for (let i = 0; i <= SAMPLE_COUNT; i += 1) {
-    const point = curve.getPointAt(i / SAMPLE_COUNT);
-    // The channel's inner rolling floor is the two-point profile edge at
-    // normal offset +0.12. Place the sphere centre one radius above that face;
-    // using the outer underside (-0.08) embeds the marble by 0.20 units.
-    point.addScaledVector(frames.ups[i]!, 0.12 + MARBLE_RADIUS + 0.002);
+    const point = centreCurve.getPointAt(i / SAMPLE_COUNT);
+    point
+      .addScaledVector(centreFrames.sides[i]!, sign * 1.25)
+      .addScaledVector(centreFrames.ups[i]!, 0.12 + MARBLE_RADIUS + 0.002);
     samples.push(point);
   }
   return samples;
@@ -396,9 +381,9 @@ type ChannelBuild = {
   samples: THREE.Vector3[];
 };
 
-function buildChannel(curve: THREE.CatmullRomCurve3): ChannelBuild {
+function buildChannel(sign: number): ChannelBuild {
   const segments = TRACK_SEGMENTS;
-  const frames = computeTransportedFrames(curve, segments);
+  const frames = computeTransportedFrames(centreCurve, segments);
   // Wide polished floor with substantial side walls. The 1.22-unit floor
   // gives each 0.72-unit marble clearance, while 1.26-unit walls retain
   // high-speed racers through the loop and steep bank transitions.
@@ -415,11 +400,10 @@ function buildChannel(curve: THREE.CatmullRomCurve3): ChannelBuild {
 
   for (let i = 0; i <= segments; i += 1) {
     const t = i / segments;
-    const point = curve.getPointAt(t);
+    const centrePoint = centreCurve.getPointAt(t);
     const normal = frames.ups[i]!;
     const side = frames.sides[i]!;
-    // Keep this geometry helper aligned with the true inner rolling floor
-    // at +0.12, exactly one marble radius below the expected sphere centre.
+    const point = centrePoint.clone().addScaledVector(side, sign * 1.25);
     samples.push(point.clone().addScaledVector(normal, 0.12 + MARBLE_RADIUS + 0.002));
     for (const [sideOffset, normalOffset] of profile) {
       const vertex = point.clone()
@@ -461,9 +445,10 @@ function buildChannel(curve: THREE.CatmullRomCurve3): ChannelBuild {
   const coverCount = coverProfile.length;
   for (let i = 0; i <= segments; i += 1) {
     const t = i / segments;
-    const point = curve.getPointAt(t);
+    const centrePoint = centreCurve.getPointAt(t);
     const normal = frames.ups[i]!;
     const side = frames.sides[i]!;
+    const point = centrePoint.clone().addScaledVector(side, sign * 1.25);
     for (const [sideOffset, normalOffset] of coverProfile) {
       const vertex = point.clone()
         .addScaledVector(side, sideOffset)
@@ -494,8 +479,8 @@ const trackGroup = new THREE.Group();
 trackGroup.name = "Marble Grand Prix · engineered multi-stage course";
 scene.add(trackGroup);
 
-const channelBuilds = laneCurves.map((curve) => buildChannel(curve));
-laneSamples = laneCurves.map((curve) => buildRollingSamples(curve));
+const channelBuilds = laneSigns.map((sign) => buildChannel(sign));
+laneSamples = laneSigns.map((sign) => buildRollingSamples(sign));
 
 const laneMaterials = [cyanAccent, magentaAccent];
 channelBuilds.forEach((build, index) => {
@@ -512,22 +497,23 @@ channelBuilds.forEach((build, index) => {
   trackGroup.add(cover);
 });
 
-function makeEdgeCurve(curve: THREE.CatmullRomCurve3, sign: number): THREE.CatmullRomCurve3 {
-  const frames = computeTransportedFrames(curve, 420);
+function makeEdgeCurve(laneSign: number, edgeSign: number): THREE.CatmullRomCurve3 {
+  const frames = computeTransportedFrames(centreCurve, 420);
   const points: THREE.Vector3[] = [];
   for (let i = 0; i <= 420; i += 1) {
-    const point = curve.getPointAt(i / 420);
-    point.addScaledVector(frames.ups[i]!, 0.45);
-    point.addScaledVector(frames.sides[i]!, sign * 0.60);
+    const point = centreCurve.getPointAt(i / 420)
+      .addScaledVector(frames.sides[i]!, laneSign * 1.25)
+      .addScaledVector(frames.ups[i]!, 0.45)
+      .addScaledVector(frames.sides[i]!, edgeSign * 0.60);
     points.push(point);
   }
   return new THREE.CatmullRomCurve3(points, false, "centripetal", 0.35);
 }
 
-laneCurves.forEach((curve, laneIndex) => {
-  for (const side of [-1, 1]) {
+laneSigns.forEach((laneSign, laneIndex) => {
+  for (const edgeSign of [-1, 1]) {
     const accent = new THREE.Mesh(
-      new THREE.TubeGeometry(makeEdgeCurve(curve, side), 840, 0.045, 8, false),
+      new THREE.TubeGeometry(makeEdgeCurve(laneSign, edgeSign), 840, 0.045, 8, false),
       laneMaterials[laneIndex]!
     );
     accent.castShadow = true;
@@ -618,11 +604,11 @@ dropGlass.receiveShadow = true;
 scene.add(dropGlass);
 
 const loopBrace = new THREE.Mesh(
-  new THREE.TorusGeometry(8.25, 0.085, 12, 240),
+  new THREE.TorusGeometry(6.25, 0.085, 12, 240),
   darkSteel
 );
 loopBrace.rotation.y = Math.PI / 2;
-loopBrace.position.set(1.75, 36.5, -26.5);
+loopBrace.position.set(1.75, 34.5, -26.5);
 loopBrace.castShadow = true;
 scene.add(loopBrace);
 
@@ -890,14 +876,15 @@ async function createPhysics(): Promise<void> {
   // oriented plates follows the visible channel floor; capsule rails follow
   // both inside edges. This preserves true Rapier contact without relying on
   // one-sided triangle edges at tight loop and helix transitions.
-  laneCurves.forEach((curve) => {
-    const frameSamples = computeTransportedFrames(curve, COLLISION_SEGMENTS * 2);
+  const frameSamples = computeTransportedFrames(centreCurve, COLLISION_SEGMENTS * 2);
+  laneSigns.forEach((laneSign) => {
     for (let i = 0; i < COLLISION_SEGMENTS; i += 1) {
       const t0 = i / COLLISION_SEGMENTS;
       const t1 = (i + 1) / COLLISION_SEGMENTS;
-      const tm = (t0 + t1) * 0.5;
-      const start = curve.getPointAt(t0);
-      const end = curve.getPointAt(t1);
+      const start = centreCurve.getPointAt(t0)
+        .addScaledVector(frameSamples.sides[i * 2]!, laneSign * 1.25);
+      const end = centreCurve.getPointAt(t1)
+        .addScaledVector(frameSamples.sides[(i + 1) * 2]!, laneSign * 1.25);
       const centre = start.clone().add(end).multiplyScalar(0.5);
       const segmentLength = start.distanceTo(end);
       const halfLength = segmentLength * 0.56;
@@ -944,7 +931,6 @@ async function createPhysics(): Promise<void> {
           });
         trackColliders.push(physicsWorld.createCollider(railCollider, fixedTrackBody));
       }
-      void tm;
     }
   });
 
@@ -959,8 +945,8 @@ async function createPhysics(): Promise<void> {
 
   marbleBodies = [];
   marbleColliders = [];
-  laneCurves.forEach((curve, index) => {
-    const startPoint = laneSamples[index]![START_SAMPLE_INDEX]!.clone();
+  laneSamples.forEach((samples, index) => {
+    const startPoint = samples[START_SAMPLE_INDEX]!.clone();
 
     const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(startPoint.x, startPoint.y, startPoint.z)
@@ -1006,9 +992,9 @@ function resetRace(): void {
     countdownTimers = [];
   }
 
-  laneCurves.forEach((curve, index) => {
+  laneSamples.forEach((samples, index) => {
     const body = marbleBodies[index]!;
-    const point = laneSamples[index]![START_SAMPLE_INDEX]!.clone();
+    const point = samples[START_SAMPLE_INDEX]!.clone();
     body.setTranslation({ x: point.x, y: point.y, z: point.z }, true);
     body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
     body.setLinvel({ x: 0, y: 0, z: 0 }, true);
