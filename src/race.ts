@@ -27,13 +27,13 @@ const FIXED_STEP = 1 / 120;
 const MAX_SUBSTEPS = TEST_MODE ? 72 : 12;
 const TEST_TIME_SCALE = 8;
 const MARBLE_RADIUS = 0.36;
-const TRACK_SEGMENTS = 1080;
-// High-resolution path samples are used for marble progress/placement diagnostics;
-// rendered and colliding track tessellation stays at 1080 segments per lane.
-const SAMPLE_COUNT = 3000;
+const TRACK_SEGMENTS = TEST_MODE ? 720 : 1080;
+// Keep the production course at full mesh/path resolution. CI uses a still-smooth
+// collision mesh but a lighter render workload so the accelerated race can finish.
+const SAMPLE_COUNT = TEST_MODE ? 1800 : 3000;
 
 const renderer = new THREE.WebGLRenderer({
-  antialias: true,
+  antialias: !TEST_MODE,
   alpha: false,
   powerPreference: "high-performance",
   stencil: false,
@@ -46,7 +46,7 @@ renderer.setSize(WIDTH, HEIGHT, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = !TEST_MODE;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.domElement.className = "race-canvas";
 renderer.domElement.setAttribute("aria-label", "Physics-driven portrait marble race");
@@ -107,7 +107,7 @@ pmrem.dispose();
 scene.add(new THREE.HemisphereLight("#e3edf2", "#26313a", 1.05));
 const keyLight = new THREE.DirectionalLight("#fff2d9", 2.7);
 keyLight.position.set(-28, 66, 34);
-keyLight.castShadow = true;
+keyLight.castShadow = !TEST_MODE;
 keyLight.shadow.mapSize.set(1024, 1024);
 keyLight.shadow.camera.near = 0.5;
 keyLight.shadow.camera.far = 150;
@@ -232,22 +232,23 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
     [0, 44, -18.5], [0, 40, -18.5], [0, 36.5, -18.5]
   ], 128);
 
-  const loopRadius = 6.5;
+  const loopRadius = 8;
   const loopCentreY = 36.5;
-  const loopCentreZ = -25;
+  const loopCentreZ = -26.5;
   const loopStartAngle = Math.PI * 1.5;
   const loopExitDrift = 3.5;
-  // Keep a true circular vertical loop, but let it drift laterally by 3.5 m
-  // over the full revolution. This makes the loop exit physically distinct
-  // from its entry, preventing overlapping channel/roof colliders at the
-  // tangent junction while preserving a continuous 360-degree loop.
-  appendParametric(points, 240, (t) => {
+  const loopShapePower = 0.8;
+  const signedPower = (value: number) => Math.sign(value) * Math.pow(Math.abs(value), loopShapePower);
+  // A rounded-square superellipse eases the chute into the loop with a gentler
+  // curvature ramp than a mathematically circular entry. Keep a 3.5 m lateral
+  // exit drift so the return arc does not overlap the approach/entry colliders.
+  appendParametric(points, 300, (t) => {
     const angle = loopStartAngle + Math.PI * 2 * t;
     const lateralDrift = loopExitDrift * (t * t * (3 - 2 * t));
     return vector(
       lateralDrift,
-      loopCentreY - loopRadius * Math.cos(angle),
-      loopCentreZ - loopRadius * Math.sin(angle)
+      loopCentreY - loopRadius * signedPower(Math.cos(angle)),
+      loopCentreZ - loopRadius * signedPower(Math.sin(angle))
     );
   });
 
@@ -613,11 +614,11 @@ dropGlass.receiveShadow = true;
 scene.add(dropGlass);
 
 const loopBrace = new THREE.Mesh(
-  new THREE.TorusGeometry(6.75, 0.085, 12, 200),
+  new THREE.TorusGeometry(8.25, 0.085, 12, 240),
   darkSteel
 );
 loopBrace.rotation.y = Math.PI / 2;
-loopBrace.position.set(1.75, 36.5, -25);
+loopBrace.position.set(1.75, 36.5, -26.5);
 loopBrace.castShadow = true;
 scene.add(loopBrace);
 
@@ -1157,13 +1158,18 @@ function updateRace(now: number, delta: number): void {
     );
     camera.lookAt(0, 30, -44);
   } else {
-    const tangent = centreCurve.getTangentAt(THREE.MathUtils.clamp(averageProgress, 0.015, 0.985));
-    // Keep the portrait chase camera outside the loop/channel geometry. The
-    // previous 10.5-unit offset moved the camera inside the track on tight bends.
+    const frameIndex = Math.round(THREE.MathUtils.clamp(averageProgress, 0.015, 0.985) * SAMPLE_COUNT);
+    const tangent = centreFrames.tangents[frameIndex]!;
+    const side = centreFrames.sides[frameIndex]!;
+    const up = centreFrames.ups[frameIndex]!;
+    // Track the racers from a stable, outside-the-channel three-quarter angle.
+    // A tangent-only chase moved the camera through the vertical loop and filled
+    // the portrait frame with metal; the lateral frame offset keeps the stunt readable.
     const desiredCamera = midpoint.clone()
-      .addScaledVector(tangent, -28)
-      .add(vector(0, 14, 0));
-    const lookTarget = midpoint.clone().addScaledVector(tangent, 7).add(vector(0, 2.0, 0));
+      .addScaledVector(side, 22)
+      .addScaledVector(up, 9)
+      .addScaledVector(tangent, -15);
+    const lookTarget = midpoint.clone().addScaledVector(tangent, 9).addScaledVector(up, 1.2);
     camera.position.lerp(desiredCamera, 1 - Math.pow(0.0007, Math.max(delta, 0.001)));
     camera.lookAt(lookTarget);
   }
@@ -1353,7 +1359,7 @@ recordButton.addEventListener("click", () => {
     return;
   }
   try {
-    recordingStream = recordingCanvas.captureStream(FPS);
+    recordingStream = recordingCanvas.captureStream(TEST_MODE ? 2 : FPS);
     const mimeType = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]
       .find((type) => MediaRecorder.isTypeSupported(type));
     if (!mimeType) {
@@ -1365,7 +1371,7 @@ recordButton.addEventListener("click", () => {
     recordedChunks = [];
     recorder = new MediaRecorder(recordingStream, {
       mimeType,
-      videoBitsPerSecond: 8_000_000
+      videoBitsPerSecond: TEST_MODE ? 1_500_000 : 8_000_000
     });
     recorder.addEventListener("dataavailable", (event: BlobEvent) => {
       if (event.data.size > 0) recordedChunks.push(event.data);
