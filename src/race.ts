@@ -751,6 +751,15 @@ function startRace(): void {
     marble.group.visible = true;
     marble.group.scale.setScalar(1);
     physics!.setTransform(marble.body, makeStartPosition(index === 0 ? -1 : 1));
+    // The start gate gives each marble a real, modest launch impulse.
+    // Gravity, contacts, collisions and track geometry determine everything
+    // after release; no path-following or winner scripting is involved.
+    const launchSpeed = TEST_MODE ? 12 : 9;
+    physics!.setLinearVelocity(marble.body, {
+      x: startTangent.x * launchSpeed,
+      y: startTangent.y * launchSpeed,
+      z: startTangent.z * launchSpeed
+    });
   });
   recordStatus.textContent = "Race ready · record at any time";
 }
