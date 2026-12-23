@@ -871,17 +871,17 @@ async function createPhysics(): Promise<void> {
   const fixedTrackBody = physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed());
   trackColliders = [];
 
-  // Use each continuous channel mesh as the physical rolling surface. Both
-  // lanes are exact translations of one centerline and share its frames, so
-  // the floor and containment walls remain continuous across every curved
-  // ramp, loop and helix segment (unlike short convex plates at steep bends).
+  // Use each continuous channel mesh as the physical rolling surface. Rapier's
+  // FIX_INTERNAL_EDGES flag blends internal triangle-edge contact normals so
+  // marbles do not catch on the stitched mesh seams during fast rolling.
   channelBuilds.forEach((build) => {
     const positionArray = build.geometry.getAttribute("position").array as Float32Array;
     const indexArray = build.geometry.index?.array;
     if (!indexArray) throw new Error("The race channel collision mesh has no triangle indices.");
     const colliderDesc = RAPIER.ColliderDesc.trimesh(
       new Float32Array(positionArray),
-      new Uint32Array(Array.from(indexArray))
+      new Uint32Array(Array.from(indexArray)),
+      RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES
     )
       .setFriction(0.12)
       .setRestitution(0.012);
@@ -893,7 +893,8 @@ async function createPhysics(): Promise<void> {
   if (!bowlIndices) throw new Error("The finish bowl collision mesh has no triangle indices.");
   const bowlCollider = RAPIER.ColliderDesc.trimesh(
     new Float32Array(bowlPositions),
-    new Uint32Array(Array.from(bowlIndices))
+    new Uint32Array(Array.from(bowlIndices)),
+    RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES
   ).setFriction(0.64).setRestitution(0.025);
   trackColliders.push(physicsWorld.createCollider(bowlCollider, fixedTrackBody));
 
