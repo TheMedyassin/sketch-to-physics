@@ -73,6 +73,7 @@ let physicsWorld: any = null;
 let marbleBodies: any[] = [];
 let marbleColliders: any[] = [];
 let trackColliders: any[] = [];
+let trackColliderMeta = new Map<number, { index: number; surface: string }>();
 let trackContactChecks = [0, 0];
 let trackContactFrames = [0, 0];
 let trackContactBins: number[][] = [Array(24).fill(0), Array(24).fill(0)];
@@ -931,27 +932,95 @@ async function createPhysics(): Promise<void> {
   const fixedTrackBody = physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed());
   trackColliders = [];
 
-  // Use each continuous channel mesh as the physical rolling surface. Rapier's
-  // FIX_INTERNAL_EDGES flag blends internal triangle-edge contact normals so
-  // marbles do not catch on the stitched mesh seams during fast rolling.
-  channelBuilds.forEach((build) => {
-    const positionArray = build.geometry.getAttribute("position").array as Float32Array;
-    const indexArray = build.geometry.index?.array;
-    if (!indexArray) throw new Error("The race channel collision mesh has no triangle indices.");
-    const colliderDesc = RAPIER.ColliderDesc.trimesh(
-      new Float32Array(positionArray),
-      new Uint32Array(Array.from(indexArray)),
-      RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES_TWO_SIDED
-    )
-      .setFriction(0.12)
-      .setRestitution(0.012);
-    trackColliders.push(physicsWorld.createCollider(colliderDesc, fixedTrackBody));
+  // Use overlapping, frame-aligned solid colliders for the channel floor and
+  // rails. A single long, open trimesh is visually ideal but proved unreliable
+  // at the fast vertical-loop transition: the marbles could become trapped on
+  // triangle contacts even while remaining inside the rendered channel.
+  // Each short box follows the same rotation-minimising frame as the mesh, so
+  // the physical rolling surface stays aligned through loops and helixes.
+  trackColliderMeta = new Map();
+  const collisionSegments = Math.ceil(centreLength / 0.9);
+  const floorHalfWidth = 0.61;
+  const floorHalfThickness = 0.12;
+  const railHalfWidth = 0.11;
+  const railHalfHeight = 0.63;
+  const collisionOverlap = 0.08;
 
-    // The transparent canopy is not just decoration: it is the retaining roof
-    // of the race tube. Add it to Rapier too, so high-speed marbles stay inside
-    // the channel through vertical loops and banked transitions.
-    const coverPositions = build.coverGeometry.getAttribute("position").array as Float32Array;
-    const coverIndices = build.coverGeometry.index?.array;
+  channelBuilds.forEach((_build, laneIndex) => {
+    const laneSign = laneSigns[laneIndex]!;
+    for (let segment = 0; segment < collisionSegments; segment += 1) {
+      const startT = segment / collisionSegments;
+      const endT = (segment + 1) / collisionSegments;
+      const middleT = (startT + endT) * 0.5;
+      const frameIndex = Math.round(middleT * SAMPLE_COUNT);
+      const side = centreFrames.sides[frameIndex]!;
+      const up = centreFrames.ups[frameIndex]!;
+      const tangent = centreFrames.tangents[frameIndex]!;
+      const laneStart = centreCurve.getPointAt(startT)
+        .addScaledVector(centreFrames.sides[Math.round(startT * SAMPLE_COUNT)]!, laneSign * 1.25);
+      const laneEnd = centreCurve.getPointAt(endT)
+        .addScaledVector(centreFrames.sides[Math.round(endT * SAMPLE_COUNT)]!, laneSign * 1.25);
+      const segmentLength = laneStart.distanceTo(laneEnd);
+      const halfLength = segmentLength * 0.5 + collisionOverlap;
+      const pathCentre = centreCurve.getPointAt(middleT)
+        .addScaledVector(side, laneSign * 1.25);
+      // local X = lateral, local Y = track-up, local Z = opposite travel.
+      // The symmetric boxes make the sign of the longitudinal axis immaterial.
+      const basis = new THREE.Matrix4().makeBasis(
+        side,
+        up,
+        tangent.clone().negate()
+      );
+      const rotation = new THREE.Quaternion().setFromRotationMatrix(basis);
+      const rapierRotation = {
+        x: rotation.x,
+        y: rotation.y,
+        z: rotation.z,
+        w: rotation.w
+      };
+
+      const floor = RAPIER.ColliderDesc.cuboid(
+        floorHalfWidth,
+        floorHalfThickness,
+        halfLength
+      )
+        .setTranslation(
+          pathCentre.x,
+          pathCentre.y,
+          pathCentre.z
+        )
+        .setRotation(rapierRotation)
+        .setFriction(0.12)
+        .setRestitution(0.008);
+      const floorCollider = physicsWorld.createCollider(floor, fixedTrackBody);
+      const floorIndex = trackColliders.push(floorCollider) - 1;
+      trackColliderMeta.set(floorCollider.handle, { index: floorIndex, surface: "channel-floor" });
+
+      for (const railSign of [-1, 1]) {
+        const railCentre = pathCentre.clone()
+          .addScaledVector(side, railSign * 0.72)
+          .addScaledVector(up, floorHalfThickness + railHalfHeight);
+        const rail = RAPIER.ColliderDesc.cuboid(
+          railHalfWidth,
+          railHalfHeight,
+          halfLength
+        )
+          .setTranslation(railCentre.x, railCentre.y, railCentre.z)
+          .setRotation(rapierRotation)
+          .setFriction(0.12)
+          .setRestitution(0.008);
+        const railCollider = physicsWorld.createCollider(rail, fixedTrackBody);
+        const railIndex = trackColliders.push(railCollider) - 1;
+        trackColliderMeta.set(railCollider.handle, { index: railIndex, surface: "channel-rail" });
+      }
+    }
+
+    // Keep the glass canopy physical as well as visible. It is a separate
+    // collider from the floor/rails, preventing roof triangles from defining
+    // the rolling contact normals at the bottom of the channel.
+    const coverPositions = channelBuilds[laneIndex]!.coverGeometry
+      .getAttribute("position").array as Float32Array;
+    const coverIndices = channelBuilds[laneIndex]!.coverGeometry.index?.array;
     if (!coverIndices) throw new Error("The race tube canopy has no triangle indices.");
     const coverColliderDesc = RAPIER.ColliderDesc.trimesh(
       new Float32Array(coverPositions),
@@ -960,7 +1029,9 @@ async function createPhysics(): Promise<void> {
     )
       .setFriction(0.045)
       .setRestitution(0.008);
-    trackColliders.push(physicsWorld.createCollider(coverColliderDesc, fixedTrackBody));
+    const coverCollider = physicsWorld.createCollider(coverColliderDesc, fixedTrackBody);
+    const coverIndex = trackColliders.push(coverCollider) - 1;
+    trackColliderMeta.set(coverCollider.handle, { index: coverIndex, surface: "glass-canopy" });
   });
 
   const bowlPositions = funnelGeometry.getAttribute("position").array as Float32Array;
@@ -971,7 +1042,9 @@ async function createPhysics(): Promise<void> {
     new Uint32Array(Array.from(bowlIndices)),
     RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES
   ).setFriction(0.64).setRestitution(0.025);
-  trackColliders.push(physicsWorld.createCollider(bowlCollider, fixedTrackBody));
+  const finishCollider = physicsWorld.createCollider(bowlCollider, fixedTrackBody);
+  const finishIndex = trackColliders.push(finishCollider) - 1;
+  trackColliderMeta.set(finishCollider.handle, { index: finishIndex, surface: "finish-bowl" });
 
   marbleBodies = [];
   marbleColliders = [];
@@ -1097,21 +1170,18 @@ function getTrackContactDetails(index: number): Array<{ colliderIndex: number; s
   if (!physicsWorld || !marbleColliders[index]) return [];
   const contacts: Array<{ colliderIndex: number; surface: string; contacts: number }> = [];
   physicsWorld.contactPairsWith(marbleColliders[index], (otherCollider: any) => {
-    const colliderIndex = trackColliders.findIndex(
-      (trackCollider) => trackCollider.handle === otherCollider.handle
-    );
-    if (colliderIndex < 0) return;
+    const metadata = trackColliderMeta.get(otherCollider.handle);
+    if (!metadata) return;
     physicsWorld.contactPair(marbleColliders[index], otherCollider, (manifold: any) => {
       const count = manifold.numContacts();
       if (count <= 0) return;
-      const surface = colliderIndex === 4
-        ? "finish-bowl"
-        : colliderIndex % 2 === 0
-          ? "channel-mesh"
-          : "glass-canopy";
-      const existing = contacts.find((contact) => contact.colliderIndex === colliderIndex);
+      const existing = contacts.find((contact) => contact.colliderIndex === metadata.index);
       if (existing) existing.contacts += count;
-      else contacts.push({ colliderIndex, surface, contacts: count });
+      else contacts.push({
+        colliderIndex: metadata.index,
+        surface: metadata.surface,
+        contacts: count
+      });
     });
   });
   return contacts;
