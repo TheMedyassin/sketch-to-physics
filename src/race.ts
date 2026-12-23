@@ -221,8 +221,19 @@ function appendParametric(
  */
 const HELIX_RADIUS = 7;
 const HELIX_CENTRE_X = 13.5;
-const HELIX_CENTRE_Z = -58;
-const HELIX_START_Y = 25;
+const LAUNCH_END_Y = 33.65;
+const LAUNCH_END_Z = -26.5;
+const LAUNCH_GRADE = 0.7;
+const LAUNCH_TRANSITION_RADIUS = 55;
+const LAUNCH_TRANSITION_ANGLE = Math.atan(LAUNCH_GRADE);
+const LOOP_BASE_Y = LAUNCH_END_Y
+  + LAUNCH_TRANSITION_RADIUS * (Math.cos(LAUNCH_TRANSITION_ANGLE) - 1);
+const LOOP_BASE_Z = LAUNCH_END_Z
+  - LAUNCH_TRANSITION_RADIUS * Math.sin(LAUNCH_TRANSITION_ANGLE);
+const LOOP_CENTRE_Y = LOOP_BASE_Y + 5.5;
+const LOOP_CENTRE_Z = LOOP_BASE_Z;
+const HELIX_CENTRE_Z = LOOP_BASE_Z - 2.5;
+const HELIX_START_Y = LOOP_BASE_Y;
 const HELIX_END_Y = 15;
 const HELIX_ENTRY_X = HELIX_CENTRE_X - HELIX_RADIUS;
 
@@ -234,44 +245,47 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   // ballistic at speed instead of staying supported by the channel floor.
   appendParametric(points, 190, (t) => vector(
     0,
-    THREE.MathUtils.lerp(62, 28.5, t),
-    THREE.MathUtils.lerp(14, -26.5, t)
+    THREE.MathUtils.lerp(62, LAUNCH_END_Y, t),
+    THREE.MathUtils.lerp(14, LAUNCH_END_Z, t)
   ));
 
-  // A broad, continuously descending transition brings the launch onto the
-  // loop's bottom tangent without a sharp lateral connector.
-  appendSpline(points, [
-    [0, 28.5, -26.5],
-    [0, 28.0, -29.8],
-    [0, 27.2, -33.8],
-    [0, 26.4, -38.0],
-    [0, 25.4, -41.2],
-    [0, 25, -43]
-  ], 180);
-
-  // A complete 5.5-unit vertical loop with a gentle lateral sweep. The exit
-  // is offset from the entrance so the loop's returning arc cannot intersect
-  // the incoming ramp at the bottom of the loop.
-  const loopRadius = 5.5;
-  const loopBaseX = 0;
-  const loopExitOffset = 6.5;
-  const loopCentreY = 30.5;
-  const loopCentreZ = -43;
-  appendParametric(points, 420, (t) => {
-    const angle = Math.PI * 2 * t;
+  // Match the launch-ramp tangent exactly, then flatten into the bottom of
+  // the vertical loop through a broad 55-unit-radius circular transition.
+  // This removes the old steep-to-flat kink that launched the marbles clear
+  // of the floor immediately before the loop and dissipated their momentum.
+  appendParametric(points, 240, (t) => {
+    const angle = LAUNCH_TRANSITION_ANGLE * (1 - t);
     return vector(
-      loopBaseX + loopExitOffset * t,
-      loopCentreY - loopRadius * Math.cos(angle),
-      loopCentreZ - loopRadius * Math.sin(angle)
+      0,
+      LAUNCH_END_Y
+        + LAUNCH_TRANSITION_RADIUS
+          * (Math.cos(LAUNCH_TRANSITION_ANGLE) - Math.cos(angle)),
+      LAUNCH_END_Z
+        + LAUNCH_TRANSITION_RADIUS
+          * (Math.sin(angle) - Math.sin(LAUNCH_TRANSITION_ANGLE))
     );
   });
 
-  // The widened triple helix begins directly beyond the swept-loop exit.
-  // Keeping the entry at the loop's exit x avoids another tight S-turn.
-  appendParametric(points, 140, (t) => vector(
+  // One complete 5.5-unit vertical loop. A smooth lateral ease moves its
+  // exit into a separate bay while keeping entry and exit tangents aligned.
+  const loopRadius = 5.5;
+  const loopExitOffset = 6.5;
+  appendParametric(points, 480, (t) => {
+    const angle = Math.PI * 2 * t;
+    const lateralEase = t * t * (3 - 2 * t);
+    return vector(
+      loopExitOffset * lateralEase,
+      LOOP_CENTRE_Y - loopRadius * Math.cos(angle),
+      LOOP_CENTRE_Z - loopRadius * Math.sin(angle)
+    );
+  });
+
+  // The widened triple helix follows the loop exit in the separate bay.
+  // This short, level connector preserves the loop's horizontal exit tangent.
+  appendParametric(points, 70, (t) => vector(
     HELIX_ENTRY_X,
     HELIX_START_Y,
-    THREE.MathUtils.lerp(-43, HELIX_CENTRE_Z, t)
+    THREE.MathUtils.lerp(LOOP_BASE_Z, HELIX_CENTRE_Z, t)
   ));
 
   appendParametric(points, 420, (t) => {
@@ -284,7 +298,7 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   });
 
   appendSpline(points, [
-    [HELIX_ENTRY_X, HELIX_END_Y, -58],
+    [HELIX_ENTRY_X, HELIX_END_Y, HELIX_CENTRE_Z],
     [6.0, 14.2, -63],
     [3.2, 13.4, -68],
     [-1.5, 12.6, -72],
@@ -669,7 +683,7 @@ const loopBrace = new THREE.Mesh(
   darkSteel
 );
 loopBrace.rotation.y = Math.PI / 2;
-loopBrace.position.set(3.25, 30.5, -43);
+loopBrace.position.set(3.25, LOOP_CENTRE_Y, LOOP_CENTRE_Z);
 loopBrace.castShadow = true;
 scene.add(loopBrace);
 
