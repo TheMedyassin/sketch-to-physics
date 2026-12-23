@@ -218,6 +218,13 @@ function appendParametric(
  * stacked switchbacks, a guarded vertical helix and a real concave finish bowl.
  * The points are joined into one arc-length-parameterised 3D path.
  */
+const HELIX_RADIUS = 7;
+const HELIX_CENTRE_X = 13.5;
+const HELIX_CENTRE_Z = -58;
+const HELIX_START_Y = 25;
+const HELIX_END_Y = 15;
+const HELIX_ENTRY_X = HELIX_CENTRE_X - HELIX_RADIUS;
+
 function buildCentreCurve(): THREE.CatmullRomCurve3 {
   const points: THREE.Vector3[] = [];
 
@@ -258,32 +265,26 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
     );
   });
 
-  // Follow the swept-loop exit with a tangent-aligned transfer into the
-  // descending triple helix. Its entry is kept at the end of this connector.
-  const helixRadius = 5;
-  const helixCentreX = 13.45;
-  const helixCentreZ = -58;
-  const helixEntryX = helixCentreX - helixRadius;
-  appendSpline(points, [
-    [6.5, 25, -43],
-    [7.15, 25, -47],
-    [7.95, 25, -52],
-    [8.6, 25, -56.5],
-    [helixEntryX, 25, -58]
-  ], 160);
+  // The widened triple helix begins directly beyond the swept-loop exit.
+  // Keeping the entry at the loop's exit x avoids another tight S-turn.
+  appendParametric(points, 140, (t) => vector(
+    HELIX_ENTRY_X,
+    HELIX_START_Y,
+    THREE.MathUtils.lerp(-43, HELIX_CENTRE_Z, t)
+  ));
 
-  appendParametric(points, 300, (t) => {
+  appendParametric(points, 420, (t) => {
     const angle = Math.PI + Math.PI * 6 * t;
     return vector(
-      helixCentreX + helixRadius * Math.cos(angle),
-      25 - 10 * t,
-      helixCentreZ + helixRadius * Math.sin(angle)
+      HELIX_CENTRE_X + HELIX_RADIUS * Math.cos(angle),
+      THREE.MathUtils.lerp(HELIX_START_Y, HELIX_END_Y, t),
+      HELIX_CENTRE_Z + HELIX_RADIUS * Math.sin(angle)
     );
   });
 
   appendSpline(points, [
-    [helixEntryX, 15, -58],
-    [8.0, 14.2, -63],
+    [HELIX_ENTRY_X, HELIX_END_Y, -58],
+    [6.0, 14.2, -63],
     [3.2, 13.4, -68],
     [-1.5, 12.6, -72],
     [0, 11.6, -75],
@@ -375,6 +376,43 @@ function computeTransportedFrames(
 }
 
 const centreFrames = computeTransportedFrames(centreCurve, SAMPLE_COUNT);
+
+// Bank the triple helix toward its centre. The unbanked RMF keeps the channels
+// geometrically stable through vertical loops, but a fast descending helix also
+// needs an inward-tilted rolling surface to resist centrifugal load.
+function findCentreProgress(target: THREE.Vector3): number {
+  let nearestIndex = 0;
+  let nearestDistance = Number.POSITIVE_INFINITY;
+  for (let i = 0; i <= SAMPLE_COUNT; i += 1) {
+    const point = centreCurve.getPointAt(i / SAMPLE_COUNT);
+    const distance = point.distanceToSquared(target);
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearestIndex = i;
+    }
+  }
+  return nearestIndex / SAMPLE_COUNT;
+}
+function smoothStep01(value: number): number {
+  const clamped = THREE.MathUtils.clamp(value, 0, 1);
+  return clamped * clamped * (3 - 2 * clamped);
+}
+const helixStartProgress = findCentreProgress(vector(HELIX_ENTRY_X, HELIX_START_Y, HELIX_CENTRE_Z));
+const helixEndProgress = findCentreProgress(vector(HELIX_ENTRY_X, HELIX_END_Y, HELIX_CENTRE_Z));
+const helixBankAngle = THREE.MathUtils.degToRad(55);
+for (let i = 0; i <= SAMPLE_COUNT; i += 1) {
+  const progress = i / SAMPLE_COUNT;
+  const bankIn = smoothStep01((progress - (helixStartProgress - 0.035)) / 0.07);
+  const bankOut = 1 - smoothStep01((progress - (helixEndProgress - 0.035)) / 0.07);
+  const angle = helixBankAngle * bankIn * bankOut;
+  if (angle <= 1e-5) continue;
+  const side = centreFrames.sides[i]!;
+  const up = centreFrames.ups[i]!;
+  const cosine = Math.cos(angle);
+  const sine = Math.sin(angle);
+  centreFrames.sides[i] = side.clone().multiplyScalar(cosine).addScaledVector(up, -sine);
+  centreFrames.ups[i] = up.clone().multiplyScalar(cosine).addScaledVector(side, sine);
+}
 
 const laneSigns = [-1, 1];
 const START_SAMPLE_INDEX = Math.max(1, Math.floor(SAMPLE_COUNT * 0.012));
@@ -638,7 +676,7 @@ const helixCore = new THREE.Mesh(
   new THREE.CylinderGeometry(0.52, 0.64, 14, 32),
   darkSteel
 );
-helixCore.position.set(13.45, 20, -58);
+helixCore.position.set(HELIX_CENTRE_X, 20, HELIX_CENTRE_Z);
 helixCore.castShadow = true;
 helixCore.receiveShadow = true;
 scene.add(helixCore);
@@ -648,7 +686,7 @@ for (let i = 0; i < 8; i += 1) {
     edgeSteel
   );
   collar.rotation.x = Math.PI / 2;
-  collar.position.set(13.45, 14.5 + i * 1.5, -58);
+  collar.position.set(HELIX_CENTRE_X, 14.5 + i * 1.5, HELIX_CENTRE_Z);
   scene.add(collar);
 }
 
