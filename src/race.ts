@@ -232,41 +232,41 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
     [0, 29, -25.6], [0, 28.6, -26], [0, 28.5, -26.5]
   ], 190);
 
+  // The loop occupies a separate structural bay. A descending, banked
+  // connector moves the racers away from the launch ramp before they enter
+  // the loop at its bottom tangent. The loop itself stays in one vertical
+  // plane, avoiding the intersecting return-arc geometry of the earlier
+  // laterally-warped design.
+  appendSpline(points, [
+    [0, 28.5, -26.5], [1.5, 28.3, -28.5],
+    [3.8, 27.9, -32], [6.2, 27.6, -36],
+    [7.6, 27.5, -40], [8, 27.5, -43]
+  ], 150);
+
   const loopRadius = 7.5;
-  const loopBaseX = 0;
-  const loopCentreY = 36;
-  const loopCentreZ = -26.5;
-  // Enter at the bottom with a horizontal tangent, now in a separate bay to
-  // the right of the launch ramp. The lateral exit drift keeps the returning
-  // end offset from the entry and avoids overlapping the same tube.
+  const loopBaseX = 8;
+  const loopCentreY = 35;
+  const loopCentreZ = -43;
+  // Bottom entry: the incoming connector and full circular loop both travel
+  // in the negative-Z direction at the join.
   const loopStartAngle = 0;
-  // Keep the return half clear of the launch ramp where their Y/Z
-  // projections overlap. Five metres was insufficient: the two channel
-  // collision meshes intersected near the upper approach. A ten-metre sweep
-  // gives the parallel lanes independent clearance through the full circuit.
-  const loopExitDrift = 10;
-  const loopShapePower = 1;
-  const signedPower = (value: number) => Math.sign(value) * Math.pow(Math.abs(value), loopShapePower);
-  // A rounded-square superellipse eases the horizontal approach into the loop.
-  // Keep a 3.5 m lateral exit drift so the return arc does not overlap the
-  // approach/entry colliders.
-  appendParametric(points, 300, (t) => {
+  appendParametric(points, 360, (t) => {
     const angle = loopStartAngle + Math.PI * 2 * t;
-    const lateralDrift = loopExitDrift * (t * t * (3 - 2 * t));
     return vector(
-      loopBaseX + lateralDrift,
-      loopCentreY - loopRadius * signedPower(Math.cos(angle)),
-      loopCentreZ - loopRadius * signedPower(Math.sin(angle))
+      loopBaseX,
+      loopCentreY - loopRadius * Math.cos(angle),
+      loopCentreZ - loopRadius * Math.sin(angle)
     );
   });
 
-  // Exit the loop at its laterally offset tangent and continue downward before
-  // routing underneath the loop toward the descending helix.
+  // Continue from the loop's bottom exit into a descending S-connector,
+  // then align the final tangent with the triple helix entry.
   appendSpline(points, [
-    [10, 28.5, -26.5], [10, 28.5, -33],
-    [8, 27, -40], [4, 26, -46],
-    [-2, 25, -52], [-8, 25, -58]
-  ], 180);
+    [8, 27.5, -43], [8, 27.5, -48],
+    [6, 27, -51], [2, 26, -54],
+    [-4, 25.6, -56], [-8, 25.5, -56.5],
+    [-8, 25.2, -57.4], [-8, 25, -58]
+  ], 190);
 
   const helixRadius = 5;
   const helixCentreX = -3;
@@ -619,7 +619,7 @@ const loopBrace = new THREE.Mesh(
   darkSteel
 );
 loopBrace.rotation.y = Math.PI / 2;
-loopBrace.position.set(2.5, 36, -26.5);
+loopBrace.position.set(8, 35, -43);
 loopBrace.castShadow = true;
 scene.add(loopBrace);
 
