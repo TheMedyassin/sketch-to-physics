@@ -383,7 +383,10 @@ type ChannelBuild = {
 
 function buildChannel(sign: number): ChannelBuild {
   const segments = TRACK_SEGMENTS;
-  const frames = computeTransportedFrames(centreCurve, segments);
+  // Use the same frame field as the marble rolling samples. Independently
+  // transporting frames at a different tessellation count can twist/offset
+  // the collision mesh from the physical sphere path at tight vertical bends.
+  const frames = centreFrames;
   // Wide polished floor with substantial side walls. The 1.22-unit floor
   // gives each 0.72-unit marble clearance, while 1.26-unit walls retain
   // high-speed racers through the loop and steep bank transitions.
@@ -401,8 +404,9 @@ function buildChannel(sign: number): ChannelBuild {
   for (let i = 0; i <= segments; i += 1) {
     const t = i / segments;
     const centrePoint = centreCurve.getPointAt(t);
-    const normal = frames.ups[i]!;
-    const side = frames.sides[i]!;
+    const frameIndex = Math.round(t * SAMPLE_COUNT);
+    const normal = frames.ups[frameIndex]!;
+    const side = frames.sides[frameIndex]!;
     const point = centrePoint.clone().addScaledVector(side, sign * 1.25);
     samples.push(point.clone().addScaledVector(normal, 0.12 + MARBLE_RADIUS + 0.002));
     for (const [sideOffset, normalOffset] of profile) {
@@ -446,8 +450,9 @@ function buildChannel(sign: number): ChannelBuild {
   for (let i = 0; i <= segments; i += 1) {
     const t = i / segments;
     const centrePoint = centreCurve.getPointAt(t);
-    const normal = frames.ups[i]!;
-    const side = frames.sides[i]!;
+    const frameIndex = Math.round(t * SAMPLE_COUNT);
+    const normal = frames.ups[frameIndex]!;
+    const side = frames.sides[frameIndex]!;
     const point = centrePoint.clone().addScaledVector(side, sign * 1.25);
     for (const [sideOffset, normalOffset] of coverProfile) {
       const vertex = point.clone()
@@ -498,13 +503,14 @@ channelBuilds.forEach((build, index) => {
 });
 
 function makeEdgeCurve(laneSign: number, edgeSign: number): THREE.CatmullRomCurve3 {
-  const frames = computeTransportedFrames(centreCurve, 420);
   const points: THREE.Vector3[] = [];
   for (let i = 0; i <= 420; i += 1) {
-    const point = centreCurve.getPointAt(i / 420)
-      .addScaledVector(frames.sides[i]!, laneSign * 1.25)
-      .addScaledVector(frames.ups[i]!, 0.45)
-      .addScaledVector(frames.sides[i]!, edgeSign * 0.60);
+    const t = i / 420;
+    const frameIndex = Math.round(t * SAMPLE_COUNT);
+    const point = centreCurve.getPointAt(t)
+      .addScaledVector(centreFrames.sides[frameIndex]!, laneSign * 1.25)
+      .addScaledVector(centreFrames.ups[frameIndex]!, 0.45)
+      .addScaledVector(centreFrames.sides[frameIndex]!, edgeSign * 0.60);
     points.push(point);
   }
   return new THREE.CatmullRomCurve3(points, false, "centripetal", 0.35);
