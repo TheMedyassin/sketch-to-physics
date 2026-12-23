@@ -886,6 +886,21 @@ async function createPhysics(): Promise<void> {
       .setFriction(0.12)
       .setRestitution(0.012);
     trackColliders.push(physicsWorld.createCollider(colliderDesc, fixedTrackBody));
+
+    // The transparent canopy is not just decoration: it is the retaining roof
+    // of the race tube. Add it to Rapier too, so high-speed marbles stay inside
+    // the channel through vertical loops and banked transitions.
+    const coverPositions = build.coverGeometry.getAttribute("position").array as Float32Array;
+    const coverIndices = build.coverGeometry.index?.array;
+    if (!coverIndices) throw new Error("The race tube canopy has no triangle indices.");
+    const coverColliderDesc = RAPIER.ColliderDesc.trimesh(
+      new Float32Array(coverPositions),
+      new Uint32Array(Array.from(coverIndices)),
+      RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES_TWO_SIDED
+    )
+      .setFriction(0.045)
+      .setRestitution(0.008);
+    trackColliders.push(physicsWorld.createCollider(coverColliderDesc, fixedTrackBody));
   });
 
   const bowlPositions = funnelGeometry.getAttribute("position").array as Float32Array;
