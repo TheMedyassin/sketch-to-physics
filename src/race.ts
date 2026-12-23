@@ -232,12 +232,20 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
     [0, 29, -25.6], [0, 28.6, -26], [0, 28.5, -26.5]
   ], 190);
 
+  // Shift into a separate loop bay after the descent. This quarter-freeform
+  // lateral S-bend keeps the loop's return arc from crossing the launch ramp.
+  appendParametric(points, 140, (t) => {
+    const blend = t * t * (3 - 2 * t);
+    return vector(6 * blend, 28.5, -26.5 - 10 * t);
+  });
+
   const loopRadius = 6;
+  const loopBaseX = 6;
   const loopCentreY = 34.5;
-  const loopCentreZ = -26.5;
-  // Enter at the bottom of the loop, travelling horizontally. This is the
-  // natural roller-coaster tangent; a vertical side-entry was trapping the
-  // racers at the chute/loop transition and could not sustain a full circuit.
+  const loopCentreZ = -36.5;
+  // Enter at the bottom with a horizontal tangent, now in a separate bay to
+  // the right of the launch ramp. The lateral exit drift keeps the returning
+  // end offset from the entry and avoids overlapping the same tube.
   const loopStartAngle = 0;
   const loopExitDrift = 3.5;
   const loopShapePower = 0.8;
@@ -249,7 +257,7 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
     const angle = loopStartAngle + Math.PI * 2 * t;
     const lateralDrift = loopExitDrift * (t * t * (3 - 2 * t));
     return vector(
-      lateralDrift,
+      loopBaseX + lateralDrift,
       loopCentreY - loopRadius * signedPower(Math.cos(angle)),
       loopCentreZ - loopRadius * signedPower(Math.sin(angle))
     );
@@ -258,9 +266,9 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   // Exit the loop at its laterally offset tangent and continue downward before
   // routing underneath the loop toward the descending helix.
   appendSpline(points, [
-    [3.5, 28.5, -26.5], [3.5, 28.5, -33],
-    [2, 27, -40], [-2, 26, -46],
-    [-6, 25, -52], [-8, 25, -58]
+    [9.5, 28.5, -36.5], [9.5, 28.5, -42],
+    [8, 27, -47], [3, 26, -52],
+    [-3, 25, -55], [-8, 25, -58]
   ], 160);
 
   const helixRadius = 5;
@@ -614,7 +622,7 @@ const loopBrace = new THREE.Mesh(
   darkSteel
 );
 loopBrace.rotation.y = Math.PI / 2;
-loopBrace.position.set(1.75, 34.5, -26.5);
+loopBrace.position.set(6, 34.5, -36.5);
 loopBrace.castShadow = true;
 scene.add(loopBrace);
 
