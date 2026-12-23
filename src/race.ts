@@ -887,7 +887,7 @@ async function createPhysics(): Promise<void> {
     const colliderDesc = RAPIER.ColliderDesc.trimesh(
       new Float32Array(positionArray),
       new Uint32Array(Array.from(indexArray)),
-      RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES
+      RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES_TWO_SIDED
     )
       .setFriction(0.12)
       .setRestitution(0.012);
