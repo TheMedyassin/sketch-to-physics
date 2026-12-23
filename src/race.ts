@@ -220,35 +220,34 @@ function appendParametric(
  */
 function buildCentreCurve(): THREE.CatmullRomCurve3 {
   const points: THREE.Vector3[] = [];
-  // A real accelerating launch ramp: the racers begin on a sustained incline,
-  // not on the nearly level staging stretch that caused the old simulation
-  // to settle before reaching the first stunt.
-  // Approach the loop at its near-side tangent, descending vertically into
-  // the loop. The earlier bottom-entry ramp crossed the loop's own return arc.
-  appendSpline(points, [
-    [0, 62, 14], [0, 60, 8], [0, 57, 1], [0, 53, -7],
-    [0, 49, -14], [0, 44, -19], [0, 39, -22.5],
-    [0, 35, -24], [0, 32, -24.8], [0, 30, -25.2],
-    [0, 29, -25.6], [0, 28.6, -26], [0, 28.5, -26.5]
-  ], 190);
 
-  // The loop occupies a separate structural bay. A descending, banked
-  // connector moves the racers away from the launch ramp before they enter
-  // the loop at its bottom tangent. The loop itself stays in one vertical
-  // plane, avoiding the intersecting return-arc geometry of the earlier
-  // laterally-warped design.
-  appendSpline(points, [
-    [0, 28.5, -26.5], [1.5, 28.3, -28.5],
-    [3.8, 27.9, -32], [6.2, 27.6, -36],
-    [7.6, 27.5, -40], [8, 27.5, -43]
-  ], 150);
+  // Keep the launch on one constant-grade plane. The previous multi-control
+  // spline steepened into a convex drop, so both marbles briefly became
+  // ballistic at speed instead of staying supported by the channel floor.
+  appendParametric(points, 190, (t) => vector(
+    0,
+    THREE.MathUtils.lerp(62, 28.5, t),
+    THREE.MathUtils.lerp(14, -26.5, t)
+  ));
 
-  const loopRadius = 7.5;
-  const loopBaseX = 8;
-  const loopCentreY = 35;
+  // A broad, continuously descending transition turns the launch slope into
+  // the horizontal tangent at the loop's bottom. The curve stays in the same
+  // vertical plane: there is no abrupt lateral connector to throw the marbles
+  // into the side rails and bleed off their speed.
+  appendSpline(points, [
+    [0, 28.5, -26.5],
+    [0, 25.8, -29.8],
+    [0, 23.4, -33.8],
+    [0, 21.4, -38.0],
+    [0, 20.2, -41.2],
+    [0, 20, -43]
+  ], 180);
+
+  // A 5.5-unit vertical loop sits directly in line with the launch ramp.
+  const loopRadius = 5.5;
+  const loopBaseX = 0;
+  const loopCentreY = 25.5;
   const loopCentreZ = -43;
-  // Bottom entry: the incoming connector and full circular loop both travel
-  // in the negative-Z direction at the join.
   const loopStartAngle = 0;
   appendParametric(points, 360, (t) => {
     const angle = loopStartAngle + Math.PI * 2 * t;
@@ -259,33 +258,33 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
     );
   });
 
-  // Continue from the loop's bottom exit into a descending S-connector,
-  // then align the final tangent with the triple helix entry.
-  appendSpline(points, [
-    [8, 27.5, -43], [8, 27.5, -48],
-    [6, 27, -51], [2, 26, -54],
-    [-4, 25.6, -56], [-8, 25.5, -56.5],
-    [-8, 25.2, -57.4], [-8, 25, -58]
-  ], 190);
+  // Continue straight from the loop exit to the triple-helix entry. Keeping
+  // this section level and aligned with the loop tangent avoids the tight
+  // sideways S-turn that previously stopped both marbles at ~19% progress.
+  appendParametric(points, 110, (t) => vector(
+    0,
+    20,
+    THREE.MathUtils.lerp(-43, -58, t)
+  ));
 
   const helixRadius = 5;
-  const helixCentreX = -3;
+  const helixCentreX = 5;
   const helixCentreZ = -58;
   appendParametric(points, 300, (t) => {
     const angle = Math.PI + Math.PI * 6 * t;
     return vector(
       helixCentreX + helixRadius * Math.cos(angle),
-      25 - 10 * t,
+      20 - 6 * t,
       helixCentreZ + helixRadius * Math.sin(angle)
     );
   });
 
   appendSpline(points, [
-    [-8, 15, -58], [-8, 14.2, -67], [-7, 13.4, -73],
-    [0, 12.6, -75], [7, 11.8, -73], [9, 11, -67],
-    [9, 10.4, -61], [5, 9.9, -57], [0, 9.4, -56],
-    [-5, 8.9, -58], [-9, 8.4, -63], [-9, 7.9, -70],
-    [-5, 7.4, -77], [0, 7, -80]
+    [0, 14, -58], [-1.5, 13.4, -63], [-4, 12.8, -68],
+    [-7, 12.2, -72], [0, 11.6, -75], [7, 11, -73],
+    [9, 10.4, -67], [9, 9.8, -61], [5, 9.3, -57],
+    [0, 8.8, -56], [-5, 8.3, -58], [-9, 7.8, -63],
+    [-9, 7.3, -70], [-5, 7.15, -77], [0, 7, -80]
   ], 230);
 
   appendSpline(points, [
@@ -615,19 +614,19 @@ dropGlass.receiveShadow = true;
 scene.add(dropGlass);
 
 const loopBrace = new THREE.Mesh(
-  new THREE.TorusGeometry(7.8, 0.085, 12, 240),
+  new THREE.TorusGeometry(5.8, 0.085, 12, 240),
   darkSteel
 );
 loopBrace.rotation.y = Math.PI / 2;
-loopBrace.position.set(8, 35, -43);
+loopBrace.position.set(0, 25.5, -43);
 loopBrace.castShadow = true;
 scene.add(loopBrace);
 
 const helixCore = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.52, 0.64, 31, 32),
+  new THREE.CylinderGeometry(0.52, 0.64, 20, 32),
   darkSteel
 );
-helixCore.position.set(-3, 19.5, -58);
+helixCore.position.set(5, 17, -58);
 helixCore.castShadow = true;
 helixCore.receiveShadow = true;
 scene.add(helixCore);
@@ -637,7 +636,7 @@ for (let i = 0; i < 8; i += 1) {
     edgeSteel
   );
   collar.rotation.x = Math.PI / 2;
-  collar.position.set(-3, 5 + i * 4, -58);
+  collar.position.set(5, 7 + i * 3, -58);
   scene.add(collar);
 }
 
@@ -699,8 +698,8 @@ const launchSupports = new THREE.Group();
 scene.add(launchSupports);
 const launchSupportFrames = [
   { z: 10, beamY: 60.5 },
-  { z: 0, beamY: 57.5 },
-  { z: -10, beamY: 53.5 }
+  { z: 0, beamY: 52.5 },
+  { z: -10, beamY: 44.5 }
 ];
 for (const frame of launchSupportFrames) {
   const postTop = frame.beamY;
