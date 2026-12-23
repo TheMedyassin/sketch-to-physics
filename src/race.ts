@@ -1039,16 +1039,32 @@ function closestSample(position: THREE.Vector3, samples: THREE.Vector3[], previo
   return bestIndex;
 }
 
-function hasTrackContact(index: number): boolean {
-  if (!physicsWorld || !marbleColliders[index]) return false;
-  let touchingTrack = false;
+function getTrackContactDetails(index: number): Array<{ colliderIndex: number; surface: string; contacts: number }> {
+  if (!physicsWorld || !marbleColliders[index]) return [];
+  const contacts: Array<{ colliderIndex: number; surface: string; contacts: number }> = [];
   physicsWorld.contactPairsWith(marbleColliders[index], (otherCollider: any) => {
-    if (!trackColliders.some((trackCollider) => trackCollider.handle === otherCollider.handle)) return;
+    const colliderIndex = trackColliders.findIndex(
+      (trackCollider) => trackCollider.handle === otherCollider.handle
+    );
+    if (colliderIndex < 0) return;
     physicsWorld.contactPair(marbleColliders[index], otherCollider, (manifold: any) => {
-      if (manifold.numContacts() > 0) touchingTrack = true;
+      const count = manifold.numContacts();
+      if (count <= 0) return;
+      const surface = colliderIndex === 4
+        ? "finish-bowl"
+        : colliderIndex % 2 === 0
+          ? "channel-mesh"
+          : "glass-canopy";
+      const existing = contacts.find((contact) => contact.colliderIndex === colliderIndex);
+      if (existing) existing.contacts += count;
+      else contacts.push({ colliderIndex, surface, contacts: count });
     });
   });
-  return touchingTrack;
+  return contacts;
+}
+
+function hasTrackContact(index: number): boolean {
+  return getTrackContactDetails(index).length > 0;
 }
 
 function updateProgress(): number[] {
@@ -1121,7 +1137,8 @@ function updateRace(now: number, delta: number): void {
           vy: Number(velocity.y.toFixed(3)),
           vz: Number(velocity.z.toFixed(3)),
           progress: Number(progress[index]!.toFixed(4)),
-          touchingTrack: trackTouching[index]!
+          touchingTrack: trackTouching[index]!,
+          touchingTrackSurfaces: getTrackContactDetails(index)
         };
       })
     });
@@ -1329,7 +1346,8 @@ async function boot(): Promise<void> {
           pathSample,
           progress: pathSample / (laneSamples[index]!.length - 1),
           distanceFromExpectedRollingCentre: distanceFromTrackCentre,
-          touchingTrack: hasTrackContact(index)
+          touchingTrack: hasTrackContact(index),
+          touchingTrackSurfaces: getTrackContactDetails(index)
         };
       })
     };
