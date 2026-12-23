@@ -240,9 +240,11 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   // the right of the launch ramp. The lateral exit drift keeps the returning
   // end offset from the entry and avoids overlapping the same tube.
   const loopStartAngle = 0;
-  // Move the returning half sideways by eight metres. This keeps the loop's
-  // far arc clear of the launch ramp where their Y/Z projections overlap.
-  const loopExitDrift = 5;
+  // Keep the return half clear of the launch ramp where their Y/Z
+  // projections overlap. Five metres was insufficient: the two channel
+  // collision meshes intersected near the upper approach. A ten-metre sweep
+  // gives the parallel lanes independent clearance through the full circuit.
+  const loopExitDrift = 10;
   const loopShapePower = 1;
   const signedPower = (value: number) => Math.sign(value) * Math.pow(Math.abs(value), loopShapePower);
   // A rounded-square superellipse eases the horizontal approach into the loop.
@@ -261,10 +263,10 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   // Exit the loop at its laterally offset tangent and continue downward before
   // routing underneath the loop toward the descending helix.
   appendSpline(points, [
-    [5, 28.5, -26.5], [5, 28.5, -33],
-    [3, 27, -40], [-1, 26, -46],
-    [-5, 25, -52], [-8, 25, -58]
-  ], 160);
+    [10, 28.5, -26.5], [10, 28.5, -33],
+    [8, 27, -40], [4, 26, -46],
+    [-2, 25, -52], [-8, 25, -58]
+  ], 180);
 
   const helixRadius = 5;
   const helixCentreX = -3;
