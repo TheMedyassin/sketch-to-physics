@@ -232,9 +232,9 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
     [0, 29, -25.6], [0, 28.6, -26], [0, 28.5, -26.5]
   ], 190);
 
-  const loopRadius = 6;
+  const loopRadius = 7.5;
   const loopBaseX = 0;
-  const loopCentreY = 34.5;
+  const loopCentreY = 36;
   const loopCentreZ = -26.5;
   // Enter at the bottom with a horizontal tangent, now in a separate bay to
   // the right of the launch ramp. The lateral exit drift keeps the returning
@@ -242,8 +242,8 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   const loopStartAngle = 0;
   // Move the returning half sideways by eight metres. This keeps the loop's
   // far arc clear of the launch ramp where their Y/Z projections overlap.
-  const loopExitDrift = 8;
-  const loopShapePower = 0.8;
+  const loopExitDrift = 5;
+  const loopShapePower = 1;
   const signedPower = (value: number) => Math.sign(value) * Math.pow(Math.abs(value), loopShapePower);
   // A rounded-square superellipse eases the horizontal approach into the loop.
   // Keep a 3.5 m lateral exit drift so the return arc does not overlap the
@@ -261,9 +261,9 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   // Exit the loop at its laterally offset tangent and continue downward before
   // routing underneath the loop toward the descending helix.
   appendSpline(points, [
-    [8, 28.5, -26.5], [8, 28.5, -33],
-    [6, 27, -40], [2, 26, -46],
-    [-3, 25, -52], [-8, 25, -58]
+    [5, 28.5, -26.5], [5, 28.5, -33],
+    [3, 27, -40], [-1, 26, -46],
+    [-5, 25, -52], [-8, 25, -58]
   ], 160);
 
   const helixRadius = 5;
@@ -613,11 +613,11 @@ dropGlass.receiveShadow = true;
 scene.add(dropGlass);
 
 const loopBrace = new THREE.Mesh(
-  new THREE.TorusGeometry(6.25, 0.085, 12, 240),
+  new THREE.TorusGeometry(7.8, 0.085, 12, 240),
   darkSteel
 );
 loopBrace.rotation.y = Math.PI / 2;
-loopBrace.position.set(4, 34.5, -26.5);
+loopBrace.position.set(2.5, 36, -26.5);
 loopBrace.castShadow = true;
 scene.add(loopBrace);
 
