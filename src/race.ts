@@ -246,7 +246,7 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   // the incoming ramp at the bottom of the loop.
   const loopRadius = 5.5;
   const loopBaseX = 0;
-  const loopExitOffset = 4.5;
+  const loopExitOffset = 6.5;
   const loopCentreY = 25.5;
   const loopCentreZ = -43;
   appendParametric(points, 420, (t) => {
@@ -261,14 +261,14 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   // Follow the swept-loop exit with a tangent-aligned transfer into the
   // descending triple helix. Its entry is kept at the end of this connector.
   const helixRadius = 5;
-  const helixCentreX = 11.45;
+  const helixCentreX = 13.45;
   const helixCentreZ = -58;
   const helixEntryX = helixCentreX - helixRadius;
   appendSpline(points, [
-    [4.5, 20, -43],
-    [5.0, 20, -47],
-    [5.8, 20, -52],
-    [6.4, 20, -56.5],
+    [6.5, 20, -43],
+    [7.15, 20, -47],
+    [7.95, 20, -52],
+    [8.6, 20, -56.5],
     [helixEntryX, 20, -58]
   ], 160);
 
@@ -283,7 +283,7 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
 
   appendSpline(points, [
     [helixEntryX, 14, -58],
-    [6.0, 13.4, -63],
+    [8.0, 13.4, -63],
     [3.2, 12.8, -68],
     [-1.5, 12.2, -72],
     [0, 11.6, -75],
@@ -630,7 +630,7 @@ const loopBrace = new THREE.Mesh(
   darkSteel
 );
 loopBrace.rotation.y = Math.PI / 2;
-loopBrace.position.set(2.25, 25.5, -43);
+loopBrace.position.set(3.25, 25.5, -43);
 loopBrace.castShadow = true;
 scene.add(loopBrace);
 
@@ -638,7 +638,7 @@ const helixCore = new THREE.Mesh(
   new THREE.CylinderGeometry(0.52, 0.64, 20, 32),
   darkSteel
 );
-helixCore.position.set(11.45, 17, -58);
+helixCore.position.set(13.45, 17, -58);
 helixCore.castShadow = true;
 helixCore.receiveShadow = true;
 scene.add(helixCore);
@@ -648,7 +648,7 @@ for (let i = 0; i < 8; i += 1) {
     edgeSteel
   );
   collar.rotation.x = Math.PI / 2;
-  collar.position.set(11.45, 7 + i * 3, -58);
+  collar.position.set(13.45, 7 + i * 3, -58);
   scene.add(collar);
 }
 
