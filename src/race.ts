@@ -368,7 +368,7 @@ function buildRollingSamples(sign: number): THREE.Vector3[] {
   for (let i = 0; i <= SAMPLE_COUNT; i += 1) {
     const point = centreCurve.getPointAt(i / SAMPLE_COUNT);
     point
-      .add(vector(sign * 1.25, 0, 0))
+      .addScaledVector(centreFrames.sides[i]!, sign * 1.25)
       .addScaledVector(centreFrames.ups[i]!, 0.12 + MARBLE_RADIUS + 0.002);
     samples.push(point);
   }
@@ -403,7 +403,7 @@ function buildChannel(sign: number): ChannelBuild {
     const centrePoint = centreCurve.getPointAt(t);
     const normal = frames.ups[i]!;
     const side = frames.sides[i]!;
-    const point = centrePoint.clone().add(vector(sign * 1.25, 0, 0));
+    const point = centrePoint.clone().addScaledVector(side, sign * 1.25);
     samples.push(point.clone().addScaledVector(normal, 0.12 + MARBLE_RADIUS + 0.002));
     for (const [sideOffset, normalOffset] of profile) {
       const vertex = point.clone()
@@ -448,7 +448,7 @@ function buildChannel(sign: number): ChannelBuild {
     const centrePoint = centreCurve.getPointAt(t);
     const normal = frames.ups[i]!;
     const side = frames.sides[i]!;
-    const point = centrePoint.clone().add(vector(sign * 1.25, 0, 0));
+    const point = centrePoint.clone().addScaledVector(side, sign * 1.25);
     for (const [sideOffset, normalOffset] of coverProfile) {
       const vertex = point.clone()
         .addScaledVector(side, sideOffset)
@@ -502,7 +502,7 @@ function makeEdgeCurve(laneSign: number, edgeSign: number): THREE.CatmullRomCurv
   const points: THREE.Vector3[] = [];
   for (let i = 0; i <= 420; i += 1) {
     const point = centreCurve.getPointAt(i / 420)
-      .add(vector(laneSign * 1.25, 0, 0))
+      .addScaledVector(frames.sides[i]!, laneSign * 1.25)
       .addScaledVector(frames.ups[i]!, 0.45)
       .addScaledVector(frames.sides[i]!, edgeSign * 0.60);
     points.push(point);
