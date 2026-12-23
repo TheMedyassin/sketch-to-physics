@@ -939,18 +939,29 @@ async function createPhysics(): Promise<void> {
   // Each short box follows the same rotation-minimising frame as the mesh, so
   // the physical rolling surface stays aligned through loops and helixes.
   trackColliderMeta = new Map();
-  const collisionSegments = Math.ceil(centreLength / 0.9);
+  // The opening ramp is genuinely straight, so it receives one continuous
+  // floor/rail set instead of dozens of artificial seams. Curved portions use
+  // longer adaptive segments (1.2 m) to reduce collider count while keeping
+  // the contact surface close to the transported visual channel.
+  const rampEndT = findCentreProgress(vector(0, 28.5, -26.5));
+  const curvedSegments = Math.max(1, Math.ceil((1 - rampEndT) * centreLength / 1.2));
+  const collisionIntervals: Array<[number, number]> = [[0, rampEndT]];
+  for (let segment = 0; segment < curvedSegments; segment += 1) {
+    collisionIntervals.push([
+      rampEndT + (1 - rampEndT) * segment / curvedSegments,
+      rampEndT + (1 - rampEndT) * (segment + 1) / curvedSegments
+    ]);
+  }
   const floorHalfWidth = 0.61;
   const floorHalfThickness = 0.12;
   const railHalfWidth = 0.11;
   const railHalfHeight = 0.63;
-  const collisionOverlap = 0.08;
+  const collisionOverlap = 0.1;
 
   channelBuilds.forEach((_build, laneIndex) => {
     const laneSign = laneSigns[laneIndex]!;
-    for (let segment = 0; segment < collisionSegments; segment += 1) {
-      const startT = segment / collisionSegments;
-      const endT = (segment + 1) / collisionSegments;
+    for (let segment = 0; segment < collisionIntervals.length; segment += 1) {
+      const [startT, endT] = collisionIntervals[segment]!;
       const middleT = (startT + endT) * 0.5;
       const frameIndex = Math.round(middleT * SAMPLE_COUNT);
       const side = centreFrames.sides[frameIndex]!;
