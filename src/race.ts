@@ -234,11 +234,11 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   // loop's bottom tangent without a sharp lateral connector.
   appendSpline(points, [
     [0, 28.5, -26.5],
-    [0, 25.8, -29.8],
-    [0, 23.4, -33.8],
-    [0, 21.4, -38.0],
-    [0, 20.2, -41.2],
-    [0, 20, -43]
+    [0, 28.0, -29.8],
+    [0, 27.2, -33.8],
+    [0, 26.4, -38.0],
+    [0, 25.4, -41.2],
+    [0, 25, -43]
   ], 180);
 
   // A complete 5.5-unit vertical loop with a gentle lateral sweep. The exit
@@ -247,7 +247,7 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   const loopRadius = 5.5;
   const loopBaseX = 0;
   const loopExitOffset = 6.5;
-  const loopCentreY = 25.5;
+  const loopCentreY = 30.5;
   const loopCentreZ = -43;
   appendParametric(points, 420, (t) => {
     const angle = Math.PI * 2 * t;
@@ -265,27 +265,27 @@ function buildCentreCurve(): THREE.CatmullRomCurve3 {
   const helixCentreZ = -58;
   const helixEntryX = helixCentreX - helixRadius;
   appendSpline(points, [
-    [6.5, 20, -43],
-    [7.15, 20, -47],
-    [7.95, 20, -52],
-    [8.6, 20, -56.5],
-    [helixEntryX, 20, -58]
+    [6.5, 25, -43],
+    [7.15, 25, -47],
+    [7.95, 25, -52],
+    [8.6, 25, -56.5],
+    [helixEntryX, 25, -58]
   ], 160);
 
   appendParametric(points, 300, (t) => {
     const angle = Math.PI + Math.PI * 6 * t;
     return vector(
       helixCentreX + helixRadius * Math.cos(angle),
-      20 - 6 * t,
+      25 - 10 * t,
       helixCentreZ + helixRadius * Math.sin(angle)
     );
   });
 
   appendSpline(points, [
-    [helixEntryX, 14, -58],
-    [8.0, 13.4, -63],
-    [3.2, 12.8, -68],
-    [-1.5, 12.2, -72],
+    [helixEntryX, 15, -58],
+    [8.0, 14.2, -63],
+    [3.2, 13.4, -68],
+    [-1.5, 12.6, -72],
     [0, 11.6, -75],
     [7, 11, -73],
     [9, 10.4, -67],
@@ -630,15 +630,15 @@ const loopBrace = new THREE.Mesh(
   darkSteel
 );
 loopBrace.rotation.y = Math.PI / 2;
-loopBrace.position.set(3.25, 25.5, -43);
+loopBrace.position.set(3.25, 30.5, -43);
 loopBrace.castShadow = true;
 scene.add(loopBrace);
 
 const helixCore = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.52, 0.64, 20, 32),
+  new THREE.CylinderGeometry(0.52, 0.64, 14, 32),
   darkSteel
 );
-helixCore.position.set(13.45, 17, -58);
+helixCore.position.set(13.45, 20, -58);
 helixCore.castShadow = true;
 helixCore.receiveShadow = true;
 scene.add(helixCore);
@@ -648,7 +648,7 @@ for (let i = 0; i < 8; i += 1) {
     edgeSteel
   );
   collar.rotation.x = Math.PI / 2;
-  collar.position.set(13.45, 7 + i * 3, -58);
+  collar.position.set(13.45, 14.5 + i * 1.5, -58);
   scene.add(collar);
 }
 
