@@ -424,7 +424,7 @@ function buildRollingSamples(sign: number): THREE.Vector3[] {
     const point = centreCurve.getPointAt(i / SAMPLE_COUNT);
     point
       .addScaledVector(centreFrames.sides[i]!, sign * 1.25)
-      .addScaledVector(centreFrames.ups[i]!, 0.12 + MARBLE_RADIUS + 0.002);
+      .addScaledVector(centreFrames.ups[i]!, 0.12 + MARBLE_RADIUS - 0.006);
     samples.push(point);
   }
   return samples;
@@ -463,7 +463,7 @@ function buildChannel(sign: number): ChannelBuild {
     const normal = frames.ups[frameIndex]!;
     const side = frames.sides[frameIndex]!;
     const point = centrePoint.clone().addScaledVector(side, sign * 1.25);
-    samples.push(point.clone().addScaledVector(normal, 0.12 + MARBLE_RADIUS + 0.002));
+    samples.push(point.clone().addScaledVector(normal, 0.12 + MARBLE_RADIUS - 0.006));
     for (const [sideOffset, normalOffset] of profile) {
       const vertex = point.clone()
         .addScaledVector(side, sideOffset)
