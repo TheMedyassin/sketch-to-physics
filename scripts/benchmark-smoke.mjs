@@ -1051,13 +1051,13 @@ try {
     );
     await raceStage.screenshot({ path: "marble-grand-prix-finish.png" });
   } catch (error) {
-    const failure = await page.evaluate(() => ({
+    const failureData = await page.evaluate(() => ({
       stage: { ...document.querySelector("#race-stage")?.dataset },
       stats: window.__MARBLE_RACE_TEST__?.getStats?.(),
       marbles: window.__MARBLE_RACE_TEST__?.getMarbles?.(),
-      trace: window.__MARBLE_RACE_TEST__?.getTrace?.(),
-      errors: pageErrors.slice(-40)
-    })).catch((evaluationError) => ({ error: String(evaluationError) }));
+      trace: window.__MARBLE_RACE_TEST__?.getTrace?.()
+    })).catch((evaluationError) => ({ evaluationError: String(evaluationError) }));
+    const failure = { ...failureData, pageErrors: pageErrors.slice(-40) };
     await raceStage.screenshot({ path: "marble-grand-prix-failed.png" }).catch(() => undefined);
     throw new Error(`New marble race failed to reach a visual finish: ${JSON.stringify(failure)}. ${String(error)}`);
   }
