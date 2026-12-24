@@ -198,8 +198,11 @@ const amberAccentMaterial = new THREE.MeshStandardMaterial({
 
 const supportMaterial = new THREE.MeshStandardMaterial({
   color: "#8da5b6",
-  metalness: TEST_MODE ? 0.2 : 0.62,
-  roughness: 0.38
+  metalness: TEST_MODE ? 0.2 : 0.48,
+  roughness: 0.38,
+  transparent: true,
+  opacity: 0.48,
+  depthWrite: false
 });
 
 const funnelMaterial = new THREE.MeshPhysicalMaterial({
@@ -600,7 +603,7 @@ function makeFunnelBowl(): void {
 
   const drainRing = new THREE.Mesh(
     new THREE.TorusGeometry(0.78, 0.11, 12, 64),
-    edgeMaterial
+    transparentRailMaterial
   );
   drainRing.rotation.x = Math.PI / 2;
   drainRing.position.set(0, -9.12, -31);
@@ -697,7 +700,7 @@ function makeFinishGate(samples: TrackFrame[]): void {
   for (let i = 0; i < 8; i += 1) {
     const checker = new THREE.Mesh(
       new THREE.BoxGeometry(0.25, 0.045, 0.16),
-      i % 2 === 0 ? edgeMaterial : undersideMaterial
+      i % 2 === 0 ? transparentRailMaterial : undersideMaterial
     );
     checker.position.copy(finish.position)
       .addScaledVector(finish.side, (i - 3.5) * 0.27)
