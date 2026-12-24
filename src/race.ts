@@ -30,9 +30,9 @@ const TEST_TIME_SCALE = 5;
 const MAX_SUBSTEPS = TEST_MODE ? 96 : 10;
 const GRAVITY = 9.81;
 const ROLLING_FACTOR = 5 / 7;
-const MARBLE_RADIUS = 0.58;
-const TRACK_HALF_WIDTH = 0.98;
-const LANE_GAP = 1.34;
+const MARBLE_RADIUS = 0.82;
+const TRACK_HALF_WIDTH = 1.24;
+const LANE_GAP = 1.5;
 const CAMERA_UP = new THREE.Vector3(0, 0.637, 0.771).normalize();
 const LANE_AXIS = new THREE.Vector3(0, 0.771, -0.637).normalize();
 const PATH_SAMPLE_SPACING = TEST_MODE ? 0.16 : 0.085;
@@ -143,27 +143,27 @@ courseGroup.name = "Marble Grand Prix course";
 scene.add(courseGroup);
 
 const floorMaterial = new THREE.MeshStandardMaterial({
-  color: "#26333c",
-  metalness: 0.78,
-  roughness: 0.28,
+  color: "#52636f",
+  metalness: 0.42,
+  roughness: 0.34,
   side: THREE.DoubleSide
 });
 const railMaterial = new THREE.MeshPhysicalMaterial({
-  color: "#b8c8d2",
-  metalness: 0.94,
-  roughness: 0.19,
-  clearcoat: 0.7,
-  clearcoatRoughness: 0.18
+  color: "#d5e3ec",
+  metalness: 0.55,
+  roughness: 0.25,
+  clearcoat: 0.8,
+  clearcoatRoughness: 0.16
 });
 const darkSteelMaterial = new THREE.MeshStandardMaterial({
-  color: "#101922",
-  metalness: 0.82,
-  roughness: 0.34
+  color: "#1a2935",
+  metalness: 0.58,
+  roughness: 0.38
 });
 const supportMaterial = new THREE.MeshStandardMaterial({
-  color: "#374752",
-  metalness: 0.86,
-  roughness: 0.31
+  color: "#657986",
+  metalness: 0.48,
+  roughness: 0.42
 });
 const blueAccentMaterial = new THREE.MeshStandardMaterial({
   color: "#168cff",
@@ -180,9 +180,9 @@ const inkAccentMaterial = new THREE.MeshStandardMaterial({
   roughness: 0.24
 });
 const glassMaterial = new THREE.MeshBasicMaterial({
-  color: "#9ac9e5",
+  color: "#c0e5fb",
   transparent: true,
-  opacity: 0.13,
+  opacity: 0.2,
   side: THREE.DoubleSide,
   depthWrite: false
 });
@@ -532,11 +532,13 @@ function makeMarble(name: Runner["name"], color: string, accent: string): Runner
 
   const shell = new THREE.MeshPhysicalMaterial({
     color,
-    metalness: 0.72,
-    roughness: 0.16,
+    metalness: 0.32,
+    roughness: 0.2,
+    emissive: accent,
+    emissiveIntensity: 0.16,
     clearcoat: 1,
-    clearcoatRoughness: 0.08,
-    iridescence: 0.75,
+    clearcoatRoughness: 0.07,
+    iridescence: 0.7,
     iridescenceIOR: 1.3,
     iridescenceThicknessMinimum: 180,
     iridescenceThicknessMaximum: 420
@@ -554,14 +556,14 @@ function makeMarble(name: Runner["name"], color: string, accent: string): Runner
     roughness: 0.2
   });
   const swirl = new THREE.Mesh(
-    new THREE.TorusKnotGeometry(MARBLE_RADIUS * 0.53, MARBLE_RADIUS * 0.055, 120, 10, 2, 3),
+    new THREE.TorusKnotGeometry(MARBLE_RADIUS * 0.62, MARBLE_RADIUS * 0.085, 120, 10, 2, 3),
     swirlMaterial
   );
   swirl.rotation.set(0.72, 0.2, 0.8);
   group.add(swirl);
 
   const equator = new THREE.Mesh(
-    new THREE.TorusGeometry(MARBLE_RADIUS * 0.92, 0.025, 8, 64),
+    new THREE.TorusGeometry(MARBLE_RADIUS * 0.92, 0.04, 10, 72),
     new THREE.MeshBasicMaterial({ color: "#f7fbff" })
   );
   equator.rotation.x = Math.PI * 0.5;
@@ -708,28 +710,25 @@ function makeFinishFunnel(): void {
 }
 
 function makeStage(): void {
+  // A portrait-aligned backdrop replaces the huge horizontal floor that
+  // previously cut diagonally across the Instagram frame.
+  const backdrop = new THREE.Mesh(
+    new THREE.PlaneGeometry(52, 84),
+    new THREE.MeshBasicMaterial({ color: "#0b1722", side: THREE.DoubleSide })
+  );
+  backdrop.rotation.y = Math.PI * 0.5;
+  backdrop.position.set(-11, 17, -10);
+  scene.add(backdrop);
+
+  // Small lower service deck: just enough structure to visually anchor the
+  // final switchbacks, without dominating the camera bounds.
   const platform = new THREE.Mesh(
-    new THREE.BoxGeometry(30, 0.8, 55),
+    new THREE.BoxGeometry(20, 0.45, 14),
     darkSteelMaterial
   );
-  platform.position.set(0, -2.15, -9);
+  platform.position.set(0, -2.05, -18);
   platform.receiveShadow = true;
   courseGroup.add(platform);
-
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(160, 160),
-    new THREE.MeshStandardMaterial({ color: "#0b1119", metalness: 0.2, roughness: 0.85 })
-  );
-  ground.rotation.x = -Math.PI * 0.5;
-  ground.position.y = -2.62;
-  scene.add(ground);
-
-  const grid = new THREE.GridHelper(110, 55, "#223341", "#17232d");
-  grid.position.y = -2.6;
-  const gridMaterial = grid.material as THREE.Material;
-  gridMaterial.transparent = true;
-  gridMaterial.opacity = 0.28;
-  scene.add(grid);
 
   makeLoopAndStructure();
   makeFinishFunnel();
@@ -751,8 +750,8 @@ const runners: Runner[] = [
     speed: 0,
     drag: DRAG_BASE,
     finishTime: null,
-    group: makeMarble("AZURE", "#087cf0", "#a8eaff"),
-    light: new THREE.PointLight("#258cff", 2.4, 7, 2),
+    group: makeMarble("AZURE", "#159eff", "#c7f5ff"),
+    light: new THREE.PointLight("#238fff", 4.2, 9, 1.8),
     rollDistance: 0,
     samples: azureSamples,
     totalLength: azureSamples[azureSamples.length - 1]!.distance
@@ -765,8 +764,8 @@ const runners: Runner[] = [
     speed: 0,
     drag: DRAG_BASE,
     finishTime: null,
-    group: makeMarble("INK", "#18232e", "#d4e6f2"),
-    light: new THREE.PointLight("#86b5d0", 2.0, 7, 2),
+    group: makeMarble("INK", "#273d4d", "#f0fbff"),
+    light: new THREE.PointLight("#a7dcff", 3.8, 9, 1.8),
     rollDistance: 0,
     samples: inkSamples,
     totalLength: inkSamples[inkSamples.length - 1]!.distance
@@ -801,46 +800,23 @@ const wideCameraPosition = new THREE.Vector3();
 const wideCameraTarget = new THREE.Vector3();
 
 function fitWideCamera(): void {
+  // The old bounds-fit included a huge horizontal slab and forced the entire
+  // 9:16 view to an unnecessarily distant 142-unit camera height. Frame the
+  // engineered centreline directly: the path spans about 60 vertical units.
+  // A 76-unit frame leaves margins for the loop and funnel while keeping the
+  // marbles roughly 28 px in the 720x1280 recording.
   const bounds = new THREE.Box3().setFromObject(courseGroup);
-  bounds.expandByVector(new THREE.Vector3(1.0, 1.4, 1.0));
   const target = bounds.getCenter(new THREE.Vector3());
   target.y += 0.3;
-  // Looking along the track's depth axis while rolling the camera up-vector
-  // onto the course progression makes the long course read vertically in 9:16.
-  // The two lanes sit on opposite sides of the screen instead of overlapping.
   camera.up.copy(CAMERA_UP);
   camera.position.copy(target).add(new THREE.Vector3(88, 0, 0));
   camera.lookAt(target);
-  camera.updateMatrixWorld(true);
-
-  const corners = [
-    new THREE.Vector3(bounds.min.x, bounds.min.y, bounds.min.z),
-    new THREE.Vector3(bounds.min.x, bounds.min.y, bounds.max.z),
-    new THREE.Vector3(bounds.min.x, bounds.max.y, bounds.min.z),
-    new THREE.Vector3(bounds.min.x, bounds.max.y, bounds.max.z),
-    new THREE.Vector3(bounds.max.x, bounds.min.y, bounds.min.z),
-    new THREE.Vector3(bounds.max.x, bounds.min.y, bounds.max.z),
-    new THREE.Vector3(bounds.max.x, bounds.max.y, bounds.min.z),
-    new THREE.Vector3(bounds.max.x, bounds.max.y, bounds.max.z)
-  ];
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (const corner of corners) {
-    const local = corner.clone().applyMatrix4(camera.matrixWorldInverse);
-    minX = Math.min(minX, local.x);
-    maxX = Math.max(maxX, local.x);
-    minY = Math.min(minY, local.y);
-    maxY = Math.max(maxY, local.y);
-  }
-
   const aspect = WIDTH / HEIGHT;
-  const requiredHeight = Math.max(maxY - minY, (maxX - minX) / aspect) * 1.14;
-  camera.top = requiredHeight * 0.5;
-  camera.bottom = -requiredHeight * 0.5;
-  camera.left = -requiredHeight * aspect * 0.5;
-  camera.right = requiredHeight * aspect * 0.5;
+  const frameHeight = 76;
+  camera.top = frameHeight * 0.5;
+  camera.bottom = -frameHeight * 0.5;
+  camera.left = -frameHeight * aspect * 0.5;
+  camera.right = frameHeight * aspect * 0.5;
   camera.zoom = 1;
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld(true);
@@ -1175,6 +1151,7 @@ function exposeTestHooks(): void {
       trackContactFrames: [...contactFrames],
       cameraMode,
       cameraHeight: camera.top - camera.bottom,
+      marbleDiameterPx: (MARBLE_RADIUS * 2 / (camera.top - camera.bottom)) * HEIGHT * camera.zoom,
       visibleMarbles: runners.filter((runner) => {
         const ndc = getScreenPosition(runner.group.position);
         return Math.abs(ndc.x) < 0.98 && Math.abs(ndc.y) < 0.98 && ndc.z > -1 && ndc.z < 1;
