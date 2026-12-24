@@ -134,11 +134,17 @@ decorationGroup.name = "Course structure and stage";
 scene.add(decorationGroup);
 
 const floorMaterial = new THREE.MeshPhysicalMaterial({
-  color: "#7891a4",
-  metalness: TEST_MODE ? 0.18 : 0.54,
-  roughness: 0.31,
-  clearcoat: 0.55,
-  clearcoatRoughness: 0.2,
+  color: "#83abc4",
+  metalness: 0.04,
+  roughness: 0.13,
+  transmission: 0.48,
+  thickness: 0.22,
+  ior: 1.32,
+  transparent: true,
+  opacity: 0.46,
+  depthWrite: false,
+  clearcoat: 1,
+  clearcoatRoughness: 0.075,
   side: THREE.DoubleSide
 });
 
@@ -148,6 +154,20 @@ const edgeMaterial = new THREE.MeshPhysicalMaterial({
   roughness: 0.22,
   clearcoat: 0.9,
   clearcoatRoughness: 0.12
+});
+
+const transparentRailMaterial = new THREE.MeshPhysicalMaterial({
+  color: "#a6d9f4",
+  metalness: 0.08,
+  roughness: 0.12,
+  transmission: 0.64,
+  thickness: 0.12,
+  ior: 1.28,
+  transparent: true,
+  opacity: 0.52,
+  depthWrite: false,
+  clearcoat: 1,
+  clearcoatRoughness: 0.06
 });
 
 const undersideMaterial = new THREE.MeshStandardMaterial({
@@ -522,8 +542,8 @@ function makeLaneTrack(samples: TrackFrame[], accent: THREE.Material): void {
     );
   }
 
-  courseGroup.add(createTube(outerRailA, 0.075, edgeMaterial));
-  courseGroup.add(createTube(outerRailB, 0.075, edgeMaterial));
+  courseGroup.add(createTube(outerRailA, 0.075, transparentRailMaterial));
+  courseGroup.add(createTube(outerRailB, 0.075, transparentRailMaterial));
   courseGroup.add(createTube(accentRail, 0.034, accent));
 
   const underPoints = samples.filter((_, index) => index % 3 === 0).map((sample) =>
@@ -1223,8 +1243,21 @@ function exposeTestHooks(): void {
         const direction = targetPosition.clone().sub(camera.position);
         const targetDistance = direction.length();
         direction.normalize();
-        const raycaster = new THREE.Raycaster(camera.position, direction, 0.1, Math.max(0.1, targetDistance - MARBLE_RADIUS * 0.35));
-        return raycaster.intersectObjects(courseGroup.children, true).length === 0;
+        // Stop short of the marble centre so its own contact trough does not
+        // count as a blocker; transparent glass/acrylic track is see-through.
+        const raycaster = new THREE.Raycaster(
+          camera.position,
+          direction,
+          0.1,
+          Math.max(0.1, targetDistance - MARBLE_RADIUS * 1.25)
+        );
+        const hits = raycaster.intersectObjects(courseGroup.children, true);
+        const opaqueBlocker = hits.find((hit) => {
+          const material = hit.object.material;
+          const materials = Array.isArray(material) ? material : [material];
+          return materials.some((entry) => !entry.transparent || entry.opacity >= 0.9);
+        });
+        return opaqueBlocker === undefined;
       }).length,
       progressBins: progressBins.map((bins) => bins.filter((value) => value > 0).length),
       courseAdherence: runners.map((runner) => {
