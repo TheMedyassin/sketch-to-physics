@@ -1194,7 +1194,17 @@ function exposeTestHooks(): void {
       frameHeight: camera.top - camera.bottom,
       marbleDiameterPx: (MARBLE_RADIUS * 2 / (camera.top - camera.bottom)) * HEIGHT,
       cameraMode,
-      cameraRoll: camera.rotation.z,
+      cameraWorldUpAlignment: (() => {
+        const viewDirection = new THREE.Vector3();
+        camera.getWorldDirection(viewDirection);
+        const projectedWorldUp = new THREE.Vector3(0, 1, 0)
+          .addScaledVector(viewDirection, -viewDirection.y)
+          .normalize();
+        const actualCameraUp = new THREE.Vector3(0, 1, 0)
+          .applyQuaternion(camera.quaternion)
+          .normalize();
+        return actualCameraUp.dot(projectedWorldUp);
+      })(),
       progressBins: progressBins.map((bins) => bins.filter((value) => value > 0).length),
       courseAdherence: runners.map((runner) => {
         const sample = sampleAtDistance(runner.samples, runner.distance);
