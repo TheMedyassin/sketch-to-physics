@@ -240,11 +240,20 @@ function buildCoursePoints(): THREE.Vector3[] {
     vector(0, 9, -8),
     110
   );
-  appendLine(points, vector(0, 9, -8), vector(0, 9, -15.5), 56);
+  // A falling, tangent-flattened connector keeps momentum through the bay
+  // instead of leaving the spheres on a long horizontal shelf.
+  appendBezier(
+    points,
+    vector(0, 9, -8),
+    vector(0, 8.6, -10.5),
+    vector(0, 6.5, -13),
+    vector(0, 6.5, -15.5),
+    100
+  );
 
   // Varying-radius teardrop loop. The broad bottom and tighter crown make
   // the inversion more progressive than a single-radius circular loop.
-  const loopBaseY = 9;
+  const loopBaseY = 6.5;
   const loopBaseZ = -15.5;
   const loopHeight = 10.2;
   const loopBottomRadius = 6.2;
@@ -261,7 +270,14 @@ function buildCoursePoints(): THREE.Vector3[] {
   });
 
   // Exit line continues away from the launch instead of returning through it.
-  appendLine(points, vector(0, 9, -15.5), vector(0, 9, -26.5), 70);
+  appendBezier(
+    points,
+    vector(0, 6.5, -15.5),
+    vector(0, 6.5, -19),
+    vector(0, 5.7, -23),
+    vector(0, 5, -26.5),
+    100
+  );
 
   const helixCentreX = 4.8;
   const helixCentreZ = -26.5;
@@ -270,26 +286,26 @@ function buildCoursePoints(): THREE.Vector3[] {
     const angle = Math.PI + Math.PI * 4 * t;
     return vector(
       helixCentreX + helixRadius * Math.cos(angle),
-      9 - 6.0 * t,
+      5 - 6.0 * t,
       helixCentreZ + helixRadius * Math.sin(angle)
     );
   });
 
   // Twin-flowing S bends, shifted with the rear bay to preserve clearance.
   appendSpline(points, [
-    [0, 3, -26.5],
-    [3.5, 2.2, -31.5],
-    [7, 1.4, -36.5],
-    [7.4, 0.7, -41.5],
-    [4.5, 0.0, -46.5],
-    [-1.5, -0.8, -51.5],
-    [-6.8, -1.5, -56.5],
-    [-7.2, -2.2, -61.5],
-    [-3.8, -2.9, -66.5],
-    [0, -3.6, -69.5]
+    [0, -1, -26.5],
+    [3.5, -1.8, -31.5],
+    [7, -2.6, -36.5],
+    [7.4, -3.3, -41.5],
+    [4.5, -4.0, -46.5],
+    [-1.5, -4.8, -51.5],
+    [-6.8, -5.5, -56.5],
+    [-7.2, -6.2, -61.5],
+    [-3.8, -6.9, -66.5],
+    [0, -7.6, -69.5]
   ], 260);
 
-  appendLine(points, vector(0, -3.6, -69.5), vector(0, -3.6, -75.5), 48);
+  appendLine(points, vector(0, -7.6, -69.5), vector(0, -7.6, -75.5), 48);
 
   const lowerCentreX = 4.1;
   const lowerCentreZ = -75.5;
@@ -298,17 +314,17 @@ function buildCoursePoints(): THREE.Vector3[] {
     const angle = Math.PI + Math.PI * 4 * t;
     return vector(
       lowerCentreX + lowerRadius * Math.cos(angle),
-      -3.6 - 5.0 * t,
+      -7.6 - 5.0 * t,
       lowerCentreZ + lowerRadius * Math.sin(angle)
     );
   });
 
   appendBezier(
     points,
-    vector(0, -8.6, -75.5),
-    vector(0, -9.4, -79.5),
-    vector(2.2, -11.3, -83.5),
-    vector(4.1, -12.1, -87.5),
+    vector(0, -12.6, -75.5),
+    vector(0, -13.4, -79.5),
+    vector(2.2, -15.3, -83.5),
+    vector(4.1, -16.1, -87.5),
     100
   );
 
@@ -319,7 +335,7 @@ function buildCoursePoints(): THREE.Vector3[] {
     const radius = THREE.MathUtils.lerp(3.2, 0.72, t);
     return vector(
       finishCentreX + radius * Math.cos(angle),
-      -12.1 - 1.1 * t,
+      -16.1 - 1.1 * t,
       finishCentreZ + radius * Math.sin(angle)
     );
   });
@@ -528,7 +544,7 @@ addGate(0.985, "FINISH", coralAccent);
 
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 160), floorMaterial);
 ground.rotation.x = -Math.PI / 2;
-ground.position.set(0, -15.6, -36);
+ground.position.set(0, -20.2, -36);
 ground.receiveShadow = true;
 scene.add(ground);
 
@@ -861,10 +877,12 @@ function updateCamera(delta: number, progress: number[]): void {
     const startForward = cameraForwardAt(startIndex);
     // High three-quarter angle looks down into the open trough instead of
     // shooting across the near wall, which used to hide most of each marble.
+    // A near-overhead follow composition looks down through the open lanes;
+    // it avoids putting the loop shell between the lens and the marbles.
     desiredCamera = startPoint.clone()
-      .addScaledVector(startSide, 13)
-      .add(vector(0, 17, 0))
-      .addScaledVector(startForward, -7);
+      .addScaledVector(startSide, 3)
+      .add(vector(0, 28, 0))
+      .addScaledVector(startForward, -2);
     lookTarget = startPoint.clone().addScaledVector(startForward, 1.5).add(vector(0, 0.35, 0));
     camera.position.copy(desiredCamera);
   } else if (raceFinished) {
@@ -878,10 +896,10 @@ function updateCamera(delta: number, progress: number[]): void {
     // Stay above the inner retaining rail so the lenses of both marbles
     // remain visible through inversions and banked corners.
     desiredCamera = midpoint.clone()
-      .addScaledVector(side, 13)
-      .add(vector(0, 17, 0))
-      .addScaledVector(forward, -7);
-    lookTarget = midpoint.clone().addScaledVector(forward, 1.2).add(vector(0, 0.35, 0));
+      .addScaledVector(side, 3)
+      .add(vector(0, 28, 0))
+      .addScaledVector(forward, -2);
+    lookTarget = midpoint.clone().addScaledVector(forward, 0.8).add(vector(0, 0.25, 0));
     camera.position.lerp(desiredCamera, 1 - Math.exp(-Math.max(delta, 0.001) * 3.8));
   }
 
