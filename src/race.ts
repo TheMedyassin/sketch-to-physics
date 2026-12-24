@@ -810,7 +810,11 @@ function getTrackContactDetails(index: number): Array<{
   pathX: number; pathY: number; pathZ: number;
 }> {
   if (!physicsWorld || !marbleColliders[index]) return [];
-  const contacts: Array<{ colliderIndex: number; surface: string; contacts: number }> = [];
+  const contacts: Array<{
+    colliderIndex: number; surface: string; contacts: number;
+    laneIndex: number; segment: number; middleT: number;
+    pathX: number; pathY: number; pathZ: number;
+  }> = [];
   physicsWorld.contactPairsWith(marbleColliders[index], (otherCollider: any) => {
     const metadata = trackColliderMeta.get(otherCollider.handle);
     if (!metadata) return;
