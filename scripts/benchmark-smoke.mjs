@@ -936,7 +936,7 @@ try {
 
   // Validate the rebuilt broadcast race separately from the editor regressions.
   stage = "testing the new portrait Marble Grand Prix and Reel recorder";
-  await page.goto(\`http://127.0.0.1:\${port}/sketch-to-physics/race.html?test=1\`, { waitUntil: "domcontentloaded" });
+  await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/race.html?test=1`, { waitUntil: "domcontentloaded" });
   const raceStage = page.locator("#race-stage");
   try {
     await page.waitForFunction(
@@ -954,14 +954,14 @@ try {
       body: document.body.innerText.slice(0, 500),
       errors: pageErrors.slice(-20)
     })).catch(() => null);
-    throw new Error(\`New Marble Grand Prix did not initialise: \${JSON.stringify(diagnostics)}. \${String(error)}\`);
+    throw new Error(`New Marble Grand Prix did not initialise: ${JSON.stringify(diagnostics)}. ${String(error)}`);
   }
 
   const initialRace = await page.evaluate(() => ({
     stats: window.__MARBLE_RACE_TEST__?.getStats?.(),
     marbles: window.__MARBLE_RACE_TEST__?.getMarbles?.()
   }));
-  console.log(\`[smoke] New race start diagnostics: \${JSON.stringify(initialRace)}\`);
+  console.log(`[smoke] New race start diagnostics: ${JSON.stringify(initialRace)}`);
 
   const stats = initialRace.stats;
   const marbles = initialRace.marbles ?? [];
@@ -1024,7 +1024,7 @@ try {
       errors: pageErrors.slice(-40)
     })).catch((evaluationError) => ({ error: String(evaluationError) }));
     await raceStage.screenshot({ path: "marble-grand-prix-failed.png" }).catch(() => undefined);
-    throw new Error(\`New marble race failed to reach a visual finish: \${JSON.stringify(failure)}. \${String(error)}\`);
+    throw new Error(`New marble race failed to reach a visual finish: ${JSON.stringify(failure)}. ${String(error)}`);
   }
 
   const winner = await page.locator("#race-winner").textContent();
@@ -1052,7 +1052,7 @@ try {
     throw new Error("Browser errors during Marble Grand Prix: " + pageErrors.slice(-30).join("\\n"));
   }
 
-  console.log(\`[smoke] New Marble Grand Prix passed: \${finalStats.courseLength.toFixed(1)}-unit course, two visible marbles, fixed-up portrait camera, winner \${winner}, 9:16 \${raceDownload.suggestedFilename()} export.\`);
+  console.log(`[smoke] New Marble Grand Prix passed: ${finalStats.courseLength.toFixed(1)}-unit course, two visible marbles, fixed-up portrait camera, winner ${winner}, 9:16 ${raceDownload.suggestedFilename()} export.`);
 
 
 } finally {
