@@ -146,6 +146,12 @@ const railMaterial = new THREE.MeshPhysicalMaterial({
   roughness: 0.22,
   clearcoat: 0.75
 });
+const edgeSteel = new THREE.MeshPhysicalMaterial({
+  color: "#e1edf5",
+  metalness: 0.94,
+  roughness: 0.18,
+  clearcoat: 0.85
+});
 const darkSteel = new THREE.MeshStandardMaterial({
   color: "#111b27",
   metalness: 0.82,
@@ -303,7 +309,7 @@ function buildCoursePoints(): THREE.Vector3[] {
   const finishCentreX = 4.1;
   const finishCentreZ = -83.2;
   appendParametric(points, 180, (t) => {
-    const angle = Math.PI / 2 + Math.PI * 2 * 1.25 * t;
+    const angle = Math.PI / 2 + Math.PI * 2 * 1.0 * t;
     const radius = THREE.MathUtils.lerp(3.2, 0.72, t);
     return vector(
       finishCentreX + radius * Math.cos(angle),
@@ -424,7 +430,7 @@ function buildChannel(sign: number): ChannelBuild {
 }
 
 const laneMaterials = [cyanAccent, coralAccent];
-const laneSamples = laneSigns.map((sign) => buildRollingSamples(sign));
+laneSamples = laneSigns.map((sign) => buildRollingSamples(sign));
 const channelBuilds = laneSigns.map((sign) => buildChannel(sign));
 const trackGroup = new THREE.Group();
 trackGroup.name = "The Vortex Run · twin open race lanes";
@@ -645,7 +651,7 @@ async function createPhysics(): Promise<void> {
 
       for (const railSign of [-1, 1]) {
         const railCentre = pathCentre.clone()
-          .addScaledVector(side, railSign * 0.69)
+          .addScaledVector(side, railSign * 0.56)
           .addScaledVector(up, 0.55);
         const rail = RAPIER.ColliderDesc.cuboid(railHalfWidth, railHalfHeight, halfLength)
           .setTranslation(railCentre.x, railCentre.y, railCentre.z)
@@ -965,10 +971,7 @@ function updateRace(now: number, delta: number): void {
 
   updateCamera(delta, progress);
 
-  const a = marbleMeshes[0]!.position;
-  const b = marbleMeshes[1]!.position;
-  marbleLights[0]!.position.copy(a);
-  marbleLights[1]!.position.copy(b);
+  
 
   if (TEST_MODE) {
     stage.dataset.marble0Y = marbleMeshes[0]!.position.y.toFixed(3);
