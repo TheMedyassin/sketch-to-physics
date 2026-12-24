@@ -936,8 +936,20 @@ try {
 
   // Validate the rebuilt broadcast race separately from the editor regressions.
   stage = "testing the new portrait Marble Grand Prix and Reel recorder";
-  await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/race.html?test=1`, { waitUntil: "domcontentloaded" });
+  const raceResponse = await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/race.html?test=1`, { waitUntil: "domcontentloaded" });
+  console.log(`[smoke] Race page navigation: status ${raceResponse?.status() ?? "no response"} · ${page.url()}`);
   const raceStage = page.locator("#race-stage");
+  await page.screenshot({ path: "marble-grand-prix-startup.png" }).catch((error) => console.log(`[smoke] Startup screenshot unavailable: ${String(error)}`));
+  await page.waitForTimeout(1200);
+  const startupDiagnostics = await page.evaluate(() => ({
+    canvas: document.querySelector("#race-stage canvas") !== null,
+    stage: { ...document.querySelector("#race-stage")?.dataset },
+    scriptCount: document.scripts.length,
+    scripts: Array.from(document.scripts).map(script => script.src),
+    title: document.title,
+    bodyText: document.body.innerText.slice(0, 300)
+  })).catch((error) => ({ evaluationError: String(error) }));
+  console.log(`[smoke] Race startup diagnostics: ${JSON.stringify(startupDiagnostics)} · pageErrors=${JSON.stringify(pageErrors.slice(-30))}`);
   try {
     await page.waitForFunction(
       () => document.querySelector("#race-stage canvas") !== null
@@ -951,10 +963,9 @@ try {
     const diagnostics = await page.evaluate(() => ({
       canvas: document.querySelector("#race-stage canvas") !== null,
       stage: { ...document.querySelector("#race-stage")?.dataset },
-      body: document.body.innerText.slice(0, 500),
-      errors: pageErrors.slice(-20)
-    })).catch(() => null);
-    throw new Error(`New Marble Grand Prix did not initialise: ${JSON.stringify(diagnostics)}. ${String(error)}`);
+      body: document.body.innerText.slice(0, 500)
+    })).catch((evaluationError) => ({ evaluationError: String(evaluationError) }));
+    throw new Error(`New Marble Grand Prix did not initialise: ${JSON.stringify(diagnostics)}. ${String(error)}. Page errors: ${pageErrors.slice(-40).join(" | ")}`);
   }
 
   const initialRace = await page.evaluate(() => ({
