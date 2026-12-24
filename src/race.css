@@ -156,9 +156,9 @@ button, a { font: inherit; }
 }
 .race-frame {
   position: relative;
-  width: 100%;
+  width: min(100%, 390px, calc(76svh * 0.5625));
   aspect-ratio: 9 / 16;
-  max-height: min(73svh, 850px);
+  max-height: none;
   overflow: hidden;
   padding: 6px;
   border: 1px solid rgba(152, 195, 226, 0.38);
