@@ -602,9 +602,9 @@ function makeStageStructure(centreline: THREE.Vector3[]): void {
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(100, 110),
     new THREE.MeshStandardMaterial({
-      color: "#091522",
-      metalness: 0.34,
-      roughness: 0.76
+      color: "#06101c",
+      metalness: 0.12,
+      roughness: 0.88
     })
   );
   ground.rotation.x = -Math.PI / 2;
@@ -826,44 +826,31 @@ function setCameraMode(next: CameraMode): void {
 }
 
 function updateCamera(delta: number): void {
-  const runnerA = runners[0]!;
-  const runnerB = runners[1]!;
-  const a = runnerPosition(runnerA);
-  const b = runnerPosition(runnerB);
+  const a = runnerPosition(runners[0]!);
+  const b = runnerPosition(runners[1]!);
   const midpoint = a.clone().add(b).multiplyScalar(0.5);
-  const target = midpoint.clone().add(new THREE.Vector3(0, 0.9, 0));
+  const target = midpoint.clone().add(new THREE.Vector3(0, 0.8, 0));
+  const separation = a.distanceTo(b);
 
-  const alpha = 1 - Math.pow(0.00006, Math.max(delta, 0.001));
-  if (cameraMode === "duo") {
-    // Follow from behind the direction of travel so the two parallel lanes
-    // project left/right across the portrait frame instead of overlapping.
-    // Only the horizontal component is used; world-up is never tilted by a loop.
-    const sampleA = sampleAtDistance(runnerA.samples, runnerA.distance);
-    const sampleB = sampleAtDistance(runnerB.samples, runnerB.distance);
-    const nextHeading = sampleA.tangent.clone().add(sampleB.tangent).setY(0);
-    if (nextHeading.lengthSq() > 0.08) {
-      nextHeading.normalize();
-      const blendedHeading = cameraHeading.clone().lerp(nextHeading, alpha);
-      if (blendedHeading.lengthSq() < 0.05) cameraHeading.copy(nextHeading);
-      else cameraHeading.copy(blendedHeading.normalize());
-    }
-    const desiredPosition = target.clone()
-      .addScaledVector(cameraHeading, -27)
-      .add(new THREE.Vector3(0, 9, 0));
-    camera.position.lerp(desiredPosition, alpha);
-    cameraTarget.lerp(target, alpha);
-  } else {
-    const desiredPosition = target.clone().add(new THREE.Vector3(20, 23, 58));
-    camera.position.lerp(desiredPosition, alpha);
-    cameraTarget.lerp(target, alpha);
-  }
+  // Broadcast camera: follow the pair from an elevated, off-course side angle.
+  // Unlike a trailing camera this avoids looking through the loop and funnel
+  // structures. The azimuth stays fixed; only the target translates.
+  const duoOffset = new THREE.Vector3(-34, 23, 36);
+  const aerialOffset = new THREE.Vector3(-26, 48, 42);
+  const frameHeight = cameraMode === "duo"
+    ? THREE.MathUtils.clamp(34 + Math.max(0, separation - 8) * 0.42, 34, 48)
+    : 54;
+  const desiredPosition = target.clone().add(
+    cameraMode === "duo" ? duoOffset : aerialOffset
+  );
 
-  // The camera's up vector is world-up in every mode. It may yaw through
-  // switchbacks, but it never banks, rolls, or turns upside-down on a loop.
+  const alpha = 1 - Math.pow(0.00008, Math.max(delta, 0.001));
+  cameraTarget.lerp(target, alpha);
+  camera.position.lerp(desiredPosition, alpha);
+
+  // Never bank with the track. The portrait horizon remains world-up.
   camera.up.set(0, 1, 0);
   camera.lookAt(cameraTarget);
-
-  const frameHeight = cameraMode === "duo" ? 22 : 36;
   camera.top = frameHeight * 0.5;
   camera.bottom = -frameHeight * 0.5;
   camera.left = -frameHeight * ASPECT * 0.5;
@@ -898,15 +885,14 @@ function resetSimulation(): void {
   const startA = runnerPosition(runners[0]!);
   const startB = runnerPosition(runners[1]!);
   cameraTarget.copy(startA.add(startB).multiplyScalar(0.5));
-  const startHeading = sampleAtDistance(runners[0]!.samples, 0).tangent
-    .add(sampleAtDistance(runners[1]!.samples, 0).tangent)
-    .setY(0);
-  if (startHeading.lengthSq() > 0.08) cameraHeading.copy(startHeading.normalize());
-  camera.position.copy(cameraTarget)
-    .addScaledVector(cameraHeading, -27)
-    .add(new THREE.Vector3(0, 9, 0));
+  camera.position.copy(cameraTarget).add(new THREE.Vector3(-34, 23, 36));
   camera.up.set(0, 1, 0);
   camera.lookAt(cameraTarget);
+  camera.top = 17;
+  camera.bottom = -17;
+  camera.left = -17 * ASPECT;
+  camera.right = 17 * ASPECT;
+  camera.updateProjectionMatrix();
   camera.updateMatrixWorld(true);
 }
 
@@ -1233,6 +1219,14 @@ function exposeTestHooks(): void {
           .normalize();
         return actualCameraUp.dot(projectedWorldUp);
       })(),
+      unoccludedMarbles: runners.filter((runner) => {
+        const targetPosition = runner.mesh.position.clone();
+        const direction = targetPosition.clone().sub(camera.position);
+        const targetDistance = direction.length();
+        direction.normalize();
+        const raycaster = new THREE.Raycaster(camera.position, direction, 0.1, Math.max(0.1, targetDistance - MARBLE_RADIUS * 0.35));
+        return raycaster.intersectObjects(courseGroup.children, true).length === 0;
+      }).length,
       progressBins: progressBins.map((bins) => bins.filter((value) => value > 0).length),
       courseAdherence: runners.map((runner) => {
         const sample = sampleAtDistance(runner.samples, runner.distance);
