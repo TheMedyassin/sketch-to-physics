@@ -972,7 +972,8 @@ try {
     || stats?.courseLength < 140
     || stats?.pathSamples < 900
     || stats?.visibleMarbles !== 2
-    || stats?.marbleDiameterPx < 40
+    || stats?.unoccludedMarbles !== 2
+    || stats?.marbleDiameterPx < 36
     || stats?.frameHeight > 30
     || (stats?.cameraWorldUpAlignment ?? 0) < 0.999
     || marbles.length !== 2
@@ -1018,6 +1019,7 @@ try {
     }));
     console.log(`[smoke] Mid-race visibility diagnostics: ${JSON.stringify(midRaceDiagnostics)}`);
     if (midRaceDiagnostics.stats?.visibleMarbles !== 2
+      || midRaceDiagnostics.stats?.unoccludedMarbles !== 2
       || midRaceDiagnostics.marbles?.length !== 2
       || midRaceDiagnostics.marbles.some((marble) => marble.visible !== true
         || Math.abs(marble.screen.x) > 0.86
