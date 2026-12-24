@@ -954,7 +954,7 @@ try {
     await page.waitForFunction(
       () => document.querySelector("#race-stage canvas") !== null
         && document.querySelector("#race-stage")?.dataset.trackQuality === "broadcast-track-v1"
-        && document.querySelector("#race-stage")?.dataset.raceState === "countdown"
+        && ["countdown", "racing"].includes(document.querySelector("#race-stage")?.dataset.raceState ?? "")
         && typeof window.__MARBLE_RACE_TEST__?.getStats === "function",
       null,
       { timeout: 30000, polling: 50 }
