@@ -1,62 +1,74 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#070b18" />
-    <meta name="description" content="Two marbles. One impossible course. Every race has a new winner." />
-    <title>Marble Grand Prix · Drawn to Motion</title>
-  </head>
-  <body class="race-page">
-    <main class="race-app">
-      <header class="race-topbar">
-        <a class="race-brand" href="./" aria-label="Back to Drawn to Motion">
-          <span class="race-brand-mark"><i></i><i></i><i></i></span>
-          <span>DRAWN TO MOTION <b>/ MARBLE GRAND PRIX</b></span>
-        </a>
-        <span class="race-live"><i></i> LIVE SIMULATION</span>
-      </header>
-      <section class="race-layout">
-        <div class="race-copy">
-          <p class="race-eyebrow">THE ENGINEERED RACE SERIES · COURSE 001</p>
-          <h1>Two marbles.<br /><em>One real race.</em></h1>
-          <p class="race-subtitle">A multi-stage 3D descent through a vertical loop, triple helix, stacked switchbacks and a glass drop. Gravity decides who reaches the final funnel first.</p>
-          <div class="race-stats">
-            <div><strong>2</strong><span>RACERS</span></div>
-            <div><strong>6</strong><span>COURSE SECTIONS</span></div>
-            <div><strong>0</strong><span>SCRIPTED WINNERS</span></div>
-          </div>
-        </div>
-        <div class="race-stage-column">
-          <div class="race-frame" id="race-frame">
-            <div class="race-stage" id="race-stage">
-              <div class="race-hud">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#070b12" />
+  <meta name="description" content="Two marbles. One engineered portrait race. Gravity decides the winner." />
+  <title>Marble Grand Prix · Drawn to Motion</title>
+</head>
+<body class="race-page">
+  <main class="race-app">
+    <header class="race-topbar">
+      <a class="race-brand" href="./" aria-label="Back to Drawn to Motion">
+        <span class="race-brand-mark"><i></i><i></i><i></i></span>
+        <span>DRAWN TO MOTION <b>/ MARBLE GRAND PRIX</b></span>
+      </a>
+      <span class="race-live"><i></i> LIVE RACE</span>
+    </header>
+
+    <section class="race-layout">
+      <div class="race-heading">
+        <p class="race-eyebrow">PORTRAIT RACE SERIES · COURSE 001</p>
+        <h1>Two marbles.<br /><em>One last drop.</em></h1>
+        <p class="race-subtitle">A full-height engineered run: launch ramp, vertical loop, descending helix, banked switchbacks and a shared photo-finish funnel.</p>
+      </div>
+
+      <div class="race-stage-column">
+        <div class="race-frame" id="race-frame">
+          <div class="race-stage" id="race-stage">
+            <div class="race-hud">
+              <div class="race-hud-top">
                 <div class="race-hud-brand">MGP <span>01</span></div>
+                <div class="race-hud-live"><i></i> LIVE SIMULATION</div>
+              </div>
+              <div class="race-hud-progress">
                 <div class="race-progress"><span id="race-progress-fill"></span></div>
-                <div class="race-lap" id="race-phase">GRID · READY</div>
+                <div class="race-hud-meta">
+                  <span id="race-phase">GRID · READY</span>
+                  <span id="race-time">0.0s</span>
+                </div>
               </div>
-              <div class="race-countdown" id="race-countdown" aria-live="polite">3</div>
-              <div class="race-finish" id="race-finish" hidden>
-                <span>THE WINNER</span>
-                <strong id="race-winner">CYAN</strong>
-                <small>UNTIL THE VERY LAST DROP.</small>
-              </div>
-              <div class="race-watermark">DRAWN TO MOTION <span>·</span> MARBLE GRAND PRIX</div>
+              <div class="race-leader">CURRENT LEAD <strong id="race-leader">AZURE</strong></div>
             </div>
+
+            <div class="race-countdown is-visible" id="race-countdown" aria-live="polite">3</div>
+
+            <div class="race-finish" id="race-finish" hidden>
+              <span>THE WINNER</span>
+              <strong id="race-winner">AZURE</strong>
+              <small>FIRST THROUGH THE FINAL FUNNEL</small>
+            </div>
+
+            <div class="race-watermark">DRAWN TO MOTION <span>·</span> MARBLE GRAND PRIX</div>
           </div>
-          <div class="race-controls">
-            <button class="race-button race-record" id="record-race" type="button"><i></i><span>Record Reel</span></button>
-            <button class="race-button race-again" id="race-again" type="button"><span>↻</span> Race again</button>
-            <span class="race-record-status" id="record-status" role="status">Ready to capture · 9:16</span>
-          </div>
-          <p class="race-note">Recording captures the full 9:16 race view · silent video · WebM</p>
         </div>
-      </section>
-      <footer class="race-footer">
-        <span>BUILT FOR THE UNPREDICTABLE.</span>
-        <a href="./">RETURN TO THE PHYSICS WORKSPACE ↗</a>
-      </footer>
-    </main>
-    <script type="module" src="/src/race.ts"></script>
-  </body>
+
+        <div class="race-controls">
+          <button class="race-button race-record" id="record-race" type="button"><i></i><span>Record Reel</span></button>
+          <button class="race-button race-camera" id="camera-mode" type="button" aria-pressed="false">DUO FOLLOW</button>
+          <button class="race-button race-again" id="race-again" type="button"><span>↻</span> Race Again</button>
+        </div>
+        <span class="race-record-status" id="record-status" role="status">Ready · full course in frame</span>
+        <p class="race-note">Portrait 9:16 · 720 × 1280 capture · MP4 when supported, otherwise WebM</p>
+      </div>
+    </section>
+
+    <footer class="race-footer">
+      <span>BUILT FOR THE UNPREDICTABLE.</span>
+      <a href="./">RETURN TO THE PHYSICS WORKSPACE ↗</a>
+    </footer>
+  </main>
+  <script type="module" src="/src/race.ts"></script>
+</body>
 </html>
