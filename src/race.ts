@@ -135,13 +135,10 @@ scene.add(decorationGroup);
 
 const floorMaterial = new THREE.MeshPhysicalMaterial({
   color: "#83abc4",
-  metalness: 0.04,
-  roughness: 0.13,
-  transmission: 0.48,
-  thickness: 0.22,
-  ior: 1.32,
+  metalness: 0.12,
+  roughness: 0.17,
   transparent: true,
-  opacity: 0.46,
+  opacity: 0.34,
   depthWrite: false,
   clearcoat: 1,
   clearcoatRoughness: 0.075,
@@ -158,38 +155,13 @@ const edgeMaterial = new THREE.MeshPhysicalMaterial({
 
 const transparentRailMaterial = new THREE.MeshPhysicalMaterial({
   color: "#a6d9f4",
-  metalness: 0.08,
-  roughness: 0.12,
-  transmission: 0.64,
-  thickness: 0.12,
-  ior: 1.28,
+  metalness: 0.14,
+  roughness: 0.14,
   transparent: true,
-  opacity: 0.52,
+  opacity: 0.4,
   depthWrite: false,
   clearcoat: 1,
   clearcoatRoughness: 0.06
-});
-
-const undersideMaterial = new THREE.MeshStandardMaterial({
-  color: "#2e465a",
-  metalness: TEST_MODE ? 0.22 : 0.62,
-  roughness: 0.4
-});
-
-const blueAccentMaterial = new THREE.MeshStandardMaterial({
-  color: "#168cff",
-  emissive: "#0874dc",
-  emissiveIntensity: 0.72,
-  metalness: 0.5,
-  roughness: 0.22
-});
-
-const amberAccentMaterial = new THREE.MeshStandardMaterial({
-  color: "#ffc45d",
-  emissive: "#9a4b12",
-  emissiveIntensity: 0.56,
-  metalness: 0.58,
-  roughness: 0.24
 });
 
 const supportMaterial = new THREE.MeshStandardMaterial({
