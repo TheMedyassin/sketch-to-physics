@@ -670,29 +670,27 @@ function makeStageStructure(centreline: THREE.Vector3[]): void {
 }
 
 function makeFinishGate(samples: TrackFrame[]): void {
+  // A low checkered strip marks the line without an overhead arch that can
+  // cross the camera sightline or hide either marble in the photo finish.
   const finish = sampleAtDistance(samples, samples[samples.length - 1]!.distance - 0.8);
-  const left = finish.position.clone().addScaledVector(finish.side, -1.75);
-  const right = finish.position.clone().addScaledVector(finish.side, 1.75);
-  const topLeft = left.clone().addScaledVector(finish.up, 2.25);
-  const topRight = right.clone().addScaledVector(finish.up, 2.25);
-
-  decorationGroup.add(cylinderBetween(left, topLeft, 0.11, edgeMaterial));
-  decorationGroup.add(cylinderBetween(right, topRight, 0.11, edgeMaterial));
-  decorationGroup.add(cylinderBetween(topLeft, topRight, 0.12, edgeMaterial));
-
-  const banner = new THREE.Mesh(
-    new THREE.BoxGeometry(3.0, 0.38, 0.13),
-    blueAccentMaterial
+  const basis = new THREE.Matrix4().makeBasis(
+    finish.side.clone(),
+    finish.up.clone(),
+    finish.tangent.clone()
   );
-  banner.position.copy(topLeft).add(topRight).multiplyScalar(0.5);
-  decorationGroup.add(banner);
+  const orientation = new THREE.Quaternion().setFromRotationMatrix(basis);
 
-  for (let i = 0; i < 6; i += 1) {
+  for (let i = 0; i < 8; i += 1) {
     const checker = new THREE.Mesh(
-      new THREE.BoxGeometry(0.24, 0.25, 0.15),
+      new THREE.BoxGeometry(0.25, 0.045, 0.16),
       i % 2 === 0 ? edgeMaterial : undersideMaterial
     );
-    checker.position.copy(banner.position).addScaledVector(finish.side, (i - 2.5) * 0.34);
+    checker.position.copy(finish.position)
+      .addScaledVector(finish.side, (i - 3.5) * 0.27)
+      .addScaledVector(finish.up, 0.17);
+    checker.quaternion.copy(orientation);
+    checker.castShadow = !TEST_MODE;
+    checker.receiveShadow = true;
     decorationGroup.add(checker);
   }
 }
@@ -1023,7 +1021,7 @@ function updateRace(delta: number): void {
     }
 
     const bothFinished = runners.every((runner) => runner.finishTime !== null);
-    const finishWindowExpired = firstFinishAt !== null && raceElapsed - firstFinishAt > 2.0;
+    const finishWindowExpired = firstFinishAt !== null && raceElapsed - firstFinishAt > 8.0;
     const timeout = raceElapsed > 55;
     if (bothFinished || finishWindowExpired || timeout) finishRace();
   }
