@@ -33,7 +33,7 @@ const ROLLING_FACTOR = 5 / 7;
 const MARBLE_RADIUS = 0.82;
 const TRACK_HALF_WIDTH = 1.6;
 const LANE_GAP = 1.5;
-const CAMERA_UP = new THREE.Vector3(0, 1, 0);
+const CAMERA_UP = new THREE.Vector3(0, 0.637, 0.771).normalize();
 const LANE_AXIS = new THREE.Vector3(1, 0, 0);
 const PATH_SAMPLE_SPACING = TEST_MODE ? 0.16 : 0.085;
 const DRAG_BASE = 0.014;
@@ -143,9 +143,11 @@ courseGroup.name = "Marble Grand Prix course";
 scene.add(courseGroup);
 
 const floorMaterial = new THREE.MeshStandardMaterial({
-  color: "#52636f",
-  metalness: 0.42,
-  roughness: 0.34,
+  color: "#8ba8ba",
+  metalness: 0.36,
+  roughness: 0.3,
+  emissive: "#1b2e3d",
+  emissiveIntensity: 0.18,
   side: THREE.DoubleSide
 });
 const railMaterial = new THREE.MeshPhysicalMaterial({
@@ -813,10 +815,13 @@ function fitWideCamera(): void {
   camera.up.copy(CAMERA_UP);
   // Elevated three-quarter angle reveals the U-channel floor and keeps the
   // two lanes separated in the portrait frame instead of looking edge-on.
-  camera.position.copy(target).add(new THREE.Vector3(30, 50, 65));
+  // Roll the camera's up axis toward the course progression (Y/Z). This
+  // keeps the long run vertical in a 9:16 frame while the X-offset lanes
+  // remain visibly separated across the screen.
+  camera.position.copy(target).add(new THREE.Vector3(75, 70, 0));
   camera.lookAt(target);
   const aspect = WIDTH / HEIGHT;
-  const frameHeight = 84;
+  const frameHeight = 76;
   camera.top = frameHeight * 0.5;
   camera.bottom = -frameHeight * 0.5;
   camera.left = -frameHeight * aspect * 0.5;
@@ -847,7 +852,7 @@ function updateCamera(delta: number): void {
     const targetHeight = THREE.MathUtils.clamp(25 + separation * 0.72, 25, 48);
     const fullHeight = camera.top - camera.bottom;
     camera.zoom = THREE.MathUtils.clamp(fullHeight / targetHeight, 0.85, 1.85);
-    const desired = midpoint.clone().add(new THREE.Vector3(30, 50, 65));
+    const desired = midpoint.clone().add(new THREE.Vector3(75, 70, 0));
     camera.up.copy(CAMERA_UP);
     camera.position.lerp(desired, 1 - Math.pow(0.0002, Math.max(delta, 0.001)));
     camera.lookAt(midpoint);
