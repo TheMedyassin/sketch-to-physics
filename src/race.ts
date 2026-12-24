@@ -35,7 +35,7 @@ const TRACK_HALF_WIDTH = 0.98;
 const LANE_GAP = 1.34;
 const CAMERA_UP = new THREE.Vector3(0, 0.637, 0.771).normalize();
 const LANE_AXIS = new THREE.Vector3(0, 0.771, -0.637).normalize();
-const PATH_SAMPLE_SPACING = 0.085;
+const PATH_SAMPLE_SPACING = TEST_MODE ? 0.16 : 0.085;
 const DRAG_BASE = 0.014;
 const AIR_DRAG = 0.0009;
 const MAX_SPEED = 22.5;
@@ -98,9 +98,14 @@ const camera = new THREE.OrthographicCamera(-18, 18, 32, -32, 0.1, 240);
 camera.position.set(25, 27, 59);
 camera.lookAt(0, 17, -9);
 
-const environmentGenerator = new THREE.PMREMGenerator(renderer);
-scene.environment = environmentGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-environmentGenerator.dispose();
+// The software-rendered CI browser does not need a prefiltered room map.
+ // Keep the richer reflections for real browsers, while avoiding a very slow
+ // WebGL PMREM bake before the race's first frame in automated visual QA.
+if (!TEST_MODE) {
+  const environmentGenerator = new THREE.PMREMGenerator(renderer);
+  scene.environment = environmentGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+  environmentGenerator.dispose();
+}
 
 scene.add(new THREE.HemisphereLight("#dcecff", "#18202c", 1.45));
 
@@ -443,7 +448,8 @@ function tubeFromPoints(
   segments?: number
 ): THREE.Mesh {
   const curve = new THREE.CatmullRomCurve3(points, false, "centripetal");
-  const geometry = new THREE.TubeGeometry(curve, segments ?? Math.min(1500, points.length), radius, 8, false);
+  const defaultSegments = TEST_MODE ? 520 : Math.min(1500, points.length);
+  const geometry = new THREE.TubeGeometry(curve, segments ?? defaultSegments, radius, 8, false);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.castShadow = !TEST_MODE;
   mesh.receiveShadow = true;
@@ -532,7 +538,8 @@ function makeMarble(name: Runner["name"], color: string, accent: string): Runner
     clearcoatRoughness: 0.08,
     iridescence: 0.75,
     iridescenceIOR: 1.3,
-    iridescenceThicknessRange: [180, 420]
+    iridescenceThicknessMinimum: 180,
+    iridescenceThicknessMaximum: 420
   });
   const ball = new THREE.Mesh(new THREE.SphereGeometry(MARBLE_RADIUS, 48, 36), shell);
   ball.castShadow = !TEST_MODE;
@@ -1026,7 +1033,7 @@ function resetRace(startRecording: boolean): void {
   countdownTimers.push(window.setTimeout(() => {
     countdownTimers = [];
     releaseRace();
-  }, TEST_MODE ? 2250 : 2350));
+  }, TEST_MODE ? 16000 : 2350));
 }
 
 function drawRecordingComposite(): void {
