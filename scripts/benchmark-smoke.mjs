@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 
@@ -933,26 +934,64 @@ try {
   }
   console.log("[smoke] Main workspace passed: editor history, local saving, object placement, transforms, deletion, clear, simulation, static platforms and ramps.");
 
-  // Exercise the Reel Race route, its fixed portrait capture canvas, finish reveal and recorder.
-  stage = "testing the portrait Marble Grand Prix and Reel recorder";
+  // Exercise the rebuilt physical race, long-form course, contact diagnostics and Reel recorder.
+  stage = "testing the physics-driven Marble Grand Prix and Reel recorder";
   await page.goto(`http://127.0.0.1:${port}/sketch-to-physics/race.html?test=1`, { waitUntil: "domcontentloaded" });
+  const raceCanvas = page.locator("#race-stage canvas");
+  async function saveRaceCanvas(path) {
+    const dataUrl = await raceCanvas.evaluate((canvas) => canvas.toDataURL("image/png"));
+    const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
+    if (!base64) throw new Error("The Marble Grand Prix QA canvas exported an empty image.");
+    await writeFile(path, Buffer.from(base64, "base64"));
+  }
   try {
     await page.waitForFunction(
       () => document.querySelector("#race-stage canvas") !== null
-        && ["racing", "finished"].includes(document.querySelector("#race-stage")?.dataset.raceState ?? ""),
+        && document.querySelector("#race-stage")?.dataset.trackQuality === "full-physics-v3"
+        && document.querySelector("#race-stage")?.dataset.physicsEngine === "rapier3d"
+        && document.querySelector("#race-stage")?.dataset.raceState === "countdown",
       null,
-      { timeout: 30000, polling: 100 }
+      { timeout: 30000, polling: 50 }
     );
   } catch (error) {
     const diagnostics = await page.evaluate(() => ({
       canvasPresent: document.querySelector("#race-stage canvas") !== null,
       raceState: document.querySelector("#race-stage")?.dataset.raceState ?? null,
       trackQuality: document.querySelector("#race-stage")?.dataset.trackQuality ?? null,
+      physicsEngine: document.querySelector("#race-stage")?.dataset.physicsEngine ?? null,
+      raceMode: document.querySelector("#race-stage")?.dataset.raceMode ?? null,
       bodyText: document.body.innerText.slice(0, 500)
     })).catch(() => null);
     throw new Error(`Marble Grand Prix did not initialise. Browser errors: ${pageErrors.join("\\n")}\\nDOM: ${JSON.stringify(diagnostics)}\\nOriginal error: ${String(error)}`);
   }
-  const raceCanvas = page.locator("#race-stage canvas");
+
+  // Capture the initial positions immediately after the countdown is detected.
+  // Do this before canvas export or other browser work can consume the launch window.
+  const raceDiagnostics = await page.evaluate(() => ({
+    stage: { ...document.querySelector("#race-stage")?.dataset },
+    stats: window.__MARBLE_RACE_TEST__?.getStats?.(),
+    marbles: window.__MARBLE_RACE_TEST__?.getMarbles?.()
+  }));
+  console.log(`[smoke] Marble Grand Prix initial diagnostics: ${JSON.stringify(raceDiagnostics)}`);
+  if (raceDiagnostics.stage.raceState !== "countdown"
+    || raceDiagnostics.stats?.engine !== "rapier3d"
+    || raceDiagnostics.stats?.mode !== "rigid-body"
+    || raceDiagnostics.stats?.courseLength < 180
+    || raceDiagnostics.marbles?.length !== 2
+    || raceDiagnostics.marbles.some((marble) =>
+      !Number.isFinite(marble.distanceFromExpectedRollingCentre)
+      || marble.distanceFromExpectedRollingCentre > 0.05
+    )
+    || Math.abs(raceDiagnostics.marbles[0].y - raceDiagnostics.marbles[1].y) > 0.8
+    || Math.hypot(
+      raceDiagnostics.marbles[0].x - raceDiagnostics.marbles[1].x,
+      raceDiagnostics.marbles[0].z - raceDiagnostics.marbles[1].z
+    ) < 1.2) {
+    throw new Error(`The rebuilt course or marble start/contact diagnostics are invalid: ${JSON.stringify(raceDiagnostics)}`);
+  }
+
+  await page.waitForTimeout(100);
+  await saveRaceCanvas("marble-grand-prix-preview.png");
   const raceDimensions = await raceCanvas.evaluate((canvas) => ({ width: canvas.width, height: canvas.height }));
   if (raceDimensions.width !== 720 || raceDimensions.height !== 1280) {
     throw new Error(`Reel canvas must be 720×1280. Received: ${JSON.stringify(raceDimensions)}`);
@@ -961,15 +1000,48 @@ try {
   if (!(await page.locator("#record-race").getAttribute("class"))?.includes("is-recording")) {
     throw new Error("The Reel recorder did not enter its recording state.");
   }
-  await page.waitForFunction(
-    () => document.querySelector("#race-stage")?.dataset.raceState === "finished"
-      && document.querySelector("#race-finish")?.hidden === false,
-    null,
-    { timeout: 15000 }
-  );
+  try {
+    await page.waitForFunction(
+      () => document.querySelector("#race-stage")?.dataset.raceState === "finished"
+        && document.querySelector("#race-finish")?.hidden === false
+        && Number(document.querySelector("#race-stage")?.dataset.physicsSteps ?? 0) > 0,
+      null,
+      { timeout: 35000, polling: 100 }
+    );
+  } catch (error) {
+    const failedRaceSnapshot = await page.evaluate(() => ({
+      stage: { ...document.querySelector("#race-stage")?.dataset },
+      stats: window.__MARBLE_RACE_TEST__?.getStats?.(),
+      marbles: window.__MARBLE_RACE_TEST__?.getMarbles?.(),
+      trace: window.__MARBLE_RACE_TEST__?.getTrace?.()
+    })).catch((evaluationError) => ({ evaluationError: String(evaluationError) }));
+    const failedRaceDiagnostics = {
+      ...failedRaceSnapshot,
+      browserErrors: pageErrors.slice(-40),
+      recentBrowserMessages: browserMessages.slice(-40)
+    };
+    console.error(`[smoke] Marble Grand Prix completion diagnostics: ${JSON.stringify(failedRaceDiagnostics)}`);
+    await saveRaceCanvas("marble-grand-prix-failed.png").catch(() => undefined);
+    throw new Error(`Physical marble race did not reach the finish. Diagnostics: ${JSON.stringify(failedRaceDiagnostics)}. Original error: ${String(error)}`);
+  }
   const raceWinner = await page.locator("#race-winner").textContent();
   if (raceWinner !== "CYAN" && raceWinner !== "MAGENTA") {
-    throw new Error(`The race did not reveal a valid winner after the finish: ${raceWinner}`);
+    throw new Error(`The physical race did not reveal a valid winner: ${raceWinner}`);
+  }
+  const finalRaceStats = await page.evaluate(() => window.__MARBLE_RACE_TEST__?.getStats?.() ?? null);
+  if (!finalRaceStats || finalRaceStats.steps < 1 || finalRaceStats.state !== "finished") {
+    throw new Error(`The race finished without measurable Rapier simulation: ${JSON.stringify(finalRaceStats)}`);
+  }
+  console.log(`[smoke] Physical track-contact diagnostics: ${JSON.stringify({
+    ratios: finalRaceStats.trackContactRatios,
+    coverageBins: finalRaceStats.trackContactCoverage,
+    frames: finalRaceStats.trackContactFrames
+  })}`);
+  if (finalRaceStats.trackContactRatios?.length !== 2
+    || finalRaceStats.trackContactCoverage?.length !== 2
+    || finalRaceStats.trackContactRatios.some((ratio) => ratio < 0.3)
+    || finalRaceStats.trackContactCoverage.some((coverage) => coverage < 16)) {
+    throw new Error(`Both marbles must maintain real contact with the engineered track across most course sections: ${JSON.stringify(finalRaceStats)}`);
   }
   const [raceDownload] = await Promise.all([
     page.waitForEvent("download", { timeout: 10000 }),
@@ -978,7 +1050,7 @@ try {
   if (!raceDownload.suggestedFilename().endsWith(".webm")) {
     throw new Error(`The Reel recording did not produce a WebM file: ${raceDownload.suggestedFilename()}`);
   }
-  console.log(`[smoke] Marble Grand Prix passed: 9:16 capture canvas, finish reveal (${raceWinner}), and downloadable WebM recording.`);
+  console.log(`[smoke] Marble Grand Prix passed: ${raceDiagnostics.stats.courseLength.toFixed(1)}-unit course, Rapier rigid bodies, 9:16 recording, winner (${raceWinner}), ${finalRaceStats.steps} physics steps, and downloadable WebM.`);
 
 
 } finally {

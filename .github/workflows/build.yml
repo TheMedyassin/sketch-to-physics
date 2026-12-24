@@ -33,8 +33,17 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Test physics engines in a browser
-        timeout-minutes: 2
-        run: timeout --signal=TERM --kill-after=5s 90s npm run test:benchmark
+        timeout-minutes: 4
+        run: timeout --signal=TERM --kill-after=5s 180s npm run test:benchmark
+      - name: Upload marble race visual QA screenshots
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: marble-grand-prix-visual-qa
+          path: |
+            marble-grand-prix-preview.png
+            marble-grand-prix-failed.png
+          if-no-files-found: ignore
       - name: Upload site
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5
