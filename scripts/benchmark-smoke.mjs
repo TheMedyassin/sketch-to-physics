@@ -1067,16 +1067,40 @@ try {
     throw new Error("The finish did not reveal a valid winner: " + winner);
   }
 
-  const finalStats = await page.evaluate(() => window.__MARBLE_RACE_TEST__?.getStats?.() ?? null);
+  const finalDiagnostics = await page.evaluate(() => {
+    const stage = document.querySelector("#race-stage");
+    const panel = document.querySelector("#race-finish");
+    const stageRect = stage?.getBoundingClientRect();
+    const panelRect = panel?.getBoundingClientRect();
+    const marbles = window.__MARBLE_RACE_TEST__?.getMarbles?.() ?? [];
+    const cardOverlap = marbles.map((marble) => {
+      if (!stageRect || !panelRect) return false;
+      const x = stageRect.left + ((marble.screen.x + 1) / 2) * stageRect.width;
+      const y = stageRect.top + ((1 - marble.screen.y) / 2) * stageRect.height;
+      return x >= panelRect.left - 12 && x <= panelRect.right + 12
+        && y >= panelRect.top - 12 && y <= panelRect.bottom + 12;
+    });
+    return {
+      stats: window.__MARBLE_RACE_TEST__?.getStats?.() ?? null,
+      marbles,
+      cardOverlap
+    };
+  });
+  const finalStats = finalDiagnostics.stats;
+  console.log(`[smoke] Finish-frame visibility diagnostics: ${JSON.stringify(finalDiagnostics)}`);
   if (!finalStats
     || finalStats.state !== "finished"
     || finalStats.physicsSteps < 100
     || finalStats.progressBins?.length !== 2
     || finalStats.progressBins.some((count) => count < 20)
+    || finalStats.visibleMarbles !== 2
     || finalStats.unoccludedMarbles !== 2
+    || finalDiagnostics.marbles.length !== 2
+    || finalDiagnostics.marbles.some((marble) => !marble.visible)
+    || finalDiagnostics.cardOverlap.some(Boolean)
     || finalStats.courseAdherence?.length !== 2
     || finalStats.courseAdherence.some((distance) => distance > 0.01)) {
-    throw new Error("Race completion or track-adherence diagnostics failed: " + JSON.stringify(finalStats));
+    throw new Error("Race completion, finish visibility or track-adherence diagnostics failed: " + JSON.stringify(finalDiagnostics));
   }
 
   const downloadResult = await raceDownloadPromise;
