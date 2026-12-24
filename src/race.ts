@@ -139,7 +139,7 @@ const floorMaterial = new THREE.MeshPhysicalMaterial({
   metalness: 0.12,
   roughness: 0.17,
   transparent: true,
-  opacity: 0.34,
+  opacity: 0.18,
   depthWrite: false,
   clearcoat: 1,
   clearcoatRoughness: 0.075,
@@ -159,7 +159,7 @@ const transparentRailMaterial = new THREE.MeshPhysicalMaterial({
   metalness: 0.14,
   roughness: 0.14,
   transparent: true,
-  opacity: 0.4,
+  opacity: 0.24,
   depthWrite: false,
   clearcoat: 1,
   clearcoatRoughness: 0.06
@@ -170,7 +170,7 @@ const undersideMaterial = new THREE.MeshStandardMaterial({
   metalness: TEST_MODE ? 0.22 : 0.48,
   roughness: 0.4,
   transparent: true,
-  opacity: 0.58,
+  opacity: 0.3,
   depthWrite: false
 });
 
@@ -201,7 +201,7 @@ const supportMaterial = new THREE.MeshStandardMaterial({
   metalness: TEST_MODE ? 0.2 : 0.48,
   roughness: 0.38,
   transparent: true,
-  opacity: 0.48,
+  opacity: 0.24,
   depthWrite: false
 });
 
@@ -210,7 +210,7 @@ const funnelMaterial = new THREE.MeshPhysicalMaterial({
   metalness: 0.08,
   roughness: 0.2,
   transparent: true,
-  opacity: 0.10,
+  opacity: 0.025,
   depthWrite: false,
   clearcoat: 0.72,
   side: THREE.DoubleSide
@@ -759,6 +759,13 @@ function makeMarble(name: RunnerName, color: string, accent: string): THREE.Grou
   );
   highlight.position.set(-0.18, 0.29, 0.33);
   group.add(highlight);
+
+  // Draw racer meshes after the translucent track skins. Depth testing stays
+  // enabled, so opaque blockers still work, but glass/alpha surfaces cannot
+  // visually wash out or bury the two focal marbles.
+  for (const child of group.children) {
+    child.renderOrder = 20;
+  }
 
   return group;
 }
