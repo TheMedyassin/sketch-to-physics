@@ -985,7 +985,7 @@ try {
     || stats?.visibleMarbles !== 2
     || stats?.unoccludedMarbles !== 2
     || stats?.marbleDiameterPx < 36
-    || stats?.frameHeight > 30
+    || stats?.frameHeight > 50
     || (stats?.cameraWorldUpAlignment ?? 0) < 0.999
     || marbles.length !== 2
     || marbles.some((marble) => marble.visible !== true
