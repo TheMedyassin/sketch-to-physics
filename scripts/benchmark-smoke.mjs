@@ -1001,8 +1001,11 @@ try {
   }
   if (raceDiagnostics.stats?.visibleMarbles !== 2
     || raceDiagnostics.stats?.cameraMode !== "wide"
-    || raceDiagnostics.marbles.some((marble) => marble.visible !== true)) {
-    throw new Error("Both marbles must be inside the visible full-course camera at launch: " + JSON.stringify(raceDiagnostics));
+    || raceDiagnostics.stats?.cameraHeight > 85
+    || raceDiagnostics.stats?.marbleDiameterPx < 24
+    || raceDiagnostics.marbles.some((marble) => marble.visible !== true)
+    || Math.abs(raceDiagnostics.marbles[0].screen.x - raceDiagnostics.marbles[1].screen.x) < 0.045) {
+    throw new Error("Both marbles must be large, side-by-side and visible in the full-course portrait camera: " + JSON.stringify(raceDiagnostics));
   }
   const raceDownloadPromise = page.waitForEvent("download", { timeout: 45000 });
   try {
