@@ -1008,6 +1008,46 @@ try {
     throw new Error("Both marbles must be large, side-by-side and visible in the full-course portrait camera: " + JSON.stringify(raceDiagnostics));
   }
   const raceDownloadPromise = page.waitForEvent("download", { timeout: 45000 });
+
+  // Verify camera visibility while both marbles move through the actual course,
+  // not only at the starting gate. Capture one representative mid-race frame.
+  const cameraCheckpoints = [0.18, 0.36, 0.54, 0.72, 0.9];
+  const cameraCoverage = [];
+  for (const targetProgress of cameraCheckpoints) {
+    await page.waitForFunction(
+      (target) => {
+        const stage = document.querySelector("#race-stage");
+        return Number(stage?.dataset.progress ?? 0) >= target
+          || stage?.dataset.raceState === "finished";
+      },
+      targetProgress,
+      { timeout: 35000, polling: 100 }
+    );
+    const snapshot = await page.evaluate(() => ({
+      progress: Number(document.querySelector("#race-stage")?.dataset.progress ?? 0),
+      state: document.querySelector("#race-stage")?.dataset.raceState ?? "unknown",
+      stats: window.__MARBLE_RACE_TEST__?.getStats?.(),
+      marbles: window.__MARBLE_RACE_TEST__?.getMarbles?.()
+    }));
+    if (snapshot.stats?.visibleMarbles !== 2
+      || snapshot.marbles?.length !== 2
+      || snapshot.marbles.some((marble) => marble.visible !== true)) {
+      throw new Error(
+        "Both marbles must remain visible throughout the full-course portrait camera. " +
+        JSON.stringify({ targetProgress, ...snapshot })
+      );
+    }
+    cameraCoverage.push({
+      target: targetProgress,
+      progress: snapshot.progress,
+      visibleMarbles: snapshot.stats.visibleMarbles
+    });
+    if (targetProgress === 0.54) {
+      await saveRaceCanvas("marble-grand-prix-midrace.png");
+    }
+  }
+  console.log("[smoke] Portrait camera coverage checkpoints: " + JSON.stringify(cameraCoverage));
+
   try {
     await page.waitForFunction(
       () => document.querySelector("#race-stage")?.dataset.raceState === "finished"
