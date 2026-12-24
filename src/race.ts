@@ -790,7 +790,6 @@ let trace: Array<{ elapsed: number; racers: Array<{ progress: number; speed: num
 
 const wideCameraPosition = new THREE.Vector3();
 const wideCameraTarget = new THREE.Vector3();
-const wideCameraHeight = 0;
 
 function fitWideCamera(): void {
   const bounds = new THREE.Box3().setFromObject(courseGroup);
@@ -1210,6 +1209,9 @@ function animate(now: number): void {
 
   updateCamera(rawDelta);
   updateProgressUi();
+  stage.dataset.physicsSteps = String(physicsSteps);
+  stage.dataset.marble0Y = runners[0]!.group.position.y.toFixed(3);
+  stage.dataset.marble1Y = runners[1]!.group.position.y.toFixed(3);
   renderer.render(scene, camera);
   if (recorder?.state === "recording") drawRecordingComposite();
 }
