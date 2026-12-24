@@ -605,30 +605,9 @@ function makeLoopAndStructure(): void {
   }
 
   // Launch tower, loop bracing, helix core and switchback supports.
-  const towerFeet = [-8.2, 8.2];
-  for (const x of towerFeet) {
-    const foot = new THREE.Vector3(x, -1.7, 8.5);
-    courseGroup.add(cylinderBetween(foot, new THREE.Vector3(x, 34, 8.5), 0.16, supportMaterial));
-    const pad = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.48, 0.58, 0.22, 24),
-      darkSteelMaterial
-    );
-    pad.position.copy(foot).add(new THREE.Vector3(0, -0.12, 0));
-    courseGroup.add(pad);
-  }
-
-  // The loop is held by independent outer posts. No crossbeam spans the
-  // racing lanes, keeping the camera sightline and marble silhouettes clear.
-  for (const x of [-7.4, 7.4]) {
-    const foot = new THREE.Vector3(x, -1.7, -6);
-    courseGroup.add(cylinderBetween(foot, new THREE.Vector3(x, 21.4, -6), 0.13, supportMaterial));
-    const pad = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.42, 0.52, 0.2, 24),
-      darkSteelMaterial
-    );
-    pad.position.copy(foot).add(new THREE.Vector3(0, -0.1, 0));
-    courseGroup.add(pad);
-  }
+  // Keep the launch and loop sightlines open for the portrait camera.
+  // The course is visually supported by its own curved steel frame, helix
+  // core and compact switchback pedestals rather than tall foreground towers.
 
   const helixCore = new THREE.Mesh(
     new THREE.CylinderGeometry(0.34, 0.5, 13, 24),
