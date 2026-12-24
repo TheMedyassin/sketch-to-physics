@@ -982,11 +982,10 @@ try {
       !Number.isFinite(marble.distanceFromExpectedRollingCentre)
       || marble.distanceFromExpectedRollingCentre > 0.05
     )
-    || Math.abs(raceDiagnostics.marbles[0].y - raceDiagnostics.marbles[1].y) > 0.8
-    || Math.hypot(
-      raceDiagnostics.marbles[0].x - raceDiagnostics.marbles[1].x,
-      raceDiagnostics.marbles[0].z - raceDiagnostics.marbles[1].z
-    ) < 1.2) {
+    || Math.abs(raceDiagnostics.marbles[0].screen.x - raceDiagnostics.marbles[1].screen.x) < 0.045
+    || raceDiagnostics.marbles.some((marble) =>
+      Math.abs(marble.screen.x) > 0.98 || Math.abs(marble.screen.y) > 0.98
+    )) {
     throw new Error(`The rebuilt course or marble start/contact diagnostics are invalid: ${JSON.stringify(raceDiagnostics)}`);
   }
 
