@@ -147,7 +147,7 @@ const guardGlassMaterial = new THREE.MeshStandardMaterial({
   metalness: 0.06,
   roughness: 0.14,
   transparent: true,
-  opacity: 0.14,
+  opacity: 0.055,
   depthWrite: false,
   side: THREE.DoubleSide
 });
@@ -206,11 +206,12 @@ function smoothStep01(value: number): number {
 function buildCourseCurve(): THREE.CatmullRomCurve3 {
   const controls: THREE.Vector3[] = [
     vector(72, 32, 0),
-    vector(66, 28, 0),
-    vector(60, 22, 0),
-    vector(54, 15, 0),
-    vector(50, 11.7, 0),
-    vector(46, 10.2, 0),
+    vector(66, 22, 0),
+    vector(60, 12, 0),
+    vector(54, 6, 0),
+    vector(50, 5, 0),
+    vector(47, 6.2, 0),
+    vector(44, 8.6, 0),
     vector(42, 10, 0)
   ];
 
@@ -312,14 +313,14 @@ type ChannelBuild = { geometry: THREE.BufferGeometry };
 
 const channelProfile: Array<[number, number]> = [
   [-0.92, -0.22],
-  [-0.96, 0.34],
-  [-0.82, 0.52],
-  [-0.68, 0.52],
+  [-0.96, 0.14],
+  [-0.82, 0.25],
+  [-0.68, 0.25],
   [-0.64, 0.08],
   [0.64, 0.08],
-  [0.68, 0.52],
-  [0.82, 0.52],
-  [0.96, 0.34],
+  [0.68, 0.25],
+  [0.82, 0.25],
+  [0.96, 0.14],
   [0.92, -0.22],
   [0.70, -0.32],
   [-0.70, -0.32]
@@ -396,8 +397,8 @@ function buildGlassGuardPanel(laneSign: number, railSign: number): THREE.BufferG
   const positions: number[] = [];
   const indices: number[] = [];
   const panelSideOffset = railSign * 0.82;
-  const panelBottom = 0.47;
-  const panelTop = 1.44;
+  const panelBottom = 0.25;
+  const panelTop = 1.36;
 
   for (let i = 0; i <= segments; i += 1) {
     const t = i / segments;
@@ -434,7 +435,7 @@ function makeRailCurve(laneSign: number, railSign: number): THREE.CatmullRomCurv
     const frameIndex = Math.round(t * SAMPLE_COUNT);
     const point = centreCurve.getPointAt(t)
       .addScaledVector(centreFrames.sides[frameIndex]!, laneSign * LANE_OFFSET)
-      .addScaledVector(centreFrames.ups[frameIndex]!, 1.44)
+      .addScaledVector(centreFrames.ups[frameIndex]!, 1.36)
       .addScaledVector(centreFrames.sides[frameIndex]!, railSign * 0.82);
     points.push(point);
   }
@@ -458,20 +459,9 @@ laneSigns.forEach((laneSign, laneIndex) => {
 const startPoint = centreCurve.getPointAt(START_PROGRESS);
 const finishPoint = centreCurve.getPointAt(0.995);
 
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(220, 80), floorMaterial);
-floor.rotation.x = -Math.PI / 2;
-floor.position.set(0, -10.5, 0);
-floor.receiveShadow = true;
-scene.add(floor);
+// The course floats in the dark studio environment. Removing the large ground
+// slab keeps the portrait camera from seeing a distracting wall-like horizon.
 
-const floorGrid = new THREE.GridHelper(220, 55, "#315069", "#192b3b");
-floorGrid.position.set(0, -10.45, 0);
-const gridMaterials = Array.isArray(floorGrid.material) ? floorGrid.material : [floorGrid.material];
-gridMaterials.forEach((material) => {
-  material.transparent = true;
-  material.opacity = 0.2;
-});
-scene.add(floorGrid);
 
 function addGate(progress: number, label: string, finish = false): void {
   const point = centreCurve.getPointAt(progress);
@@ -774,7 +764,7 @@ function updateCamera(progress: number[], delta: number): void {
   const averageProgress = (progress[0]! + progress[1]!) * 0.5;
   const frameIndex = Math.round(THREE.MathUtils.clamp(averageProgress, 0, 1) * SAMPLE_COUNT);
   const tangent = centreFrames.tangents[frameIndex]!;
-  const desiredPosition = midpoint.clone().add(vector(0, 26, 44));
+  const desiredPosition = midpoint.clone().add(vector(0, 40, 46));
   const desiredTarget = midpoint.clone().addScaledVector(tangent, 2.8);
 
   // Course progression runs vertically in the 9:16 frame. The oblique Y/Z
