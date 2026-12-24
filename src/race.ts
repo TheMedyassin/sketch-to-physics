@@ -605,21 +605,30 @@ function makeLoopAndStructure(): void {
   }
 
   // Launch tower, loop bracing, helix core and switchback supports.
-  const towerLeft = new THREE.Vector3(-8.2, -1.7, 8.5);
-  const towerRight = new THREE.Vector3(8.2, -1.7, 8.5);
-  const towerTopLeft = new THREE.Vector3(-8.2, 34, 8.5);
-  const towerTopRight = new THREE.Vector3(8.2, 34, 8.5);
-  courseGroup.add(cylinderBetween(towerLeft, towerTopLeft, 0.16, supportMaterial));
-  courseGroup.add(cylinderBetween(towerRight, towerTopRight, 0.16, supportMaterial));
-  courseGroup.add(cylinderBetween(towerTopLeft, towerTopRight, 0.12, railMaterial));
-  // Keep the frame clean: the former diagonal cross-braces cut across both
-  // lanes in the camera view. Vertical towers and a single overhead portal
-  // support the launch instead.
-  const loopPillarA = new THREE.Vector3(-7.4, -1.7, -6);
-  const loopPillarB = new THREE.Vector3(7.4, -1.7, -6);
-  courseGroup.add(cylinderBetween(loopPillarA, new THREE.Vector3(-7.4, 21.4, -6), 0.13, supportMaterial));
-  courseGroup.add(cylinderBetween(loopPillarB, new THREE.Vector3(7.4, 21.4, -6), 0.13, supportMaterial));
-  courseGroup.add(cylinderBetween(new THREE.Vector3(-7.4, 21.4, -6), new THREE.Vector3(7.4, 21.4, -6), 0.1, railMaterial));
+  const towerFeet = [-8.2, 8.2];
+  for (const x of towerFeet) {
+    const foot = new THREE.Vector3(x, -1.7, 8.5);
+    courseGroup.add(cylinderBetween(foot, new THREE.Vector3(x, 34, 8.5), 0.16, supportMaterial));
+    const pad = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.48, 0.58, 0.22, 24),
+      darkSteelMaterial
+    );
+    pad.position.copy(foot).add(new THREE.Vector3(0, -0.12, 0));
+    courseGroup.add(pad);
+  }
+
+  // The loop is held by independent outer posts. No crossbeam spans the
+  // racing lanes, keeping the camera sightline and marble silhouettes clear.
+  for (const x of [-7.4, 7.4]) {
+    const foot = new THREE.Vector3(x, -1.7, -6);
+    courseGroup.add(cylinderBetween(foot, new THREE.Vector3(x, 21.4, -6), 0.13, supportMaterial));
+    const pad = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.42, 0.52, 0.2, 24),
+      darkSteelMaterial
+    );
+    pad.position.copy(foot).add(new THREE.Vector3(0, -0.1, 0));
+    courseGroup.add(pad);
+  }
 
   const helixCore = new THREE.Mesh(
     new THREE.CylinderGeometry(0.34, 0.5, 13, 24),
@@ -714,26 +723,9 @@ function makeFinishFunnel(): void {
 }
 
 function makeStage(): void {
-  // A portrait-aligned backdrop replaces the huge horizontal floor that
-  // previously cut diagonally across the Instagram frame.
-  const backdrop = new THREE.Mesh(
-    new THREE.PlaneGeometry(52, 84),
-    new THREE.MeshBasicMaterial({ color: "#0b1722", side: THREE.DoubleSide })
-  );
-  backdrop.rotation.y = Math.PI * 0.5;
-  backdrop.position.set(-11, 17, -10);
-  scene.add(backdrop);
-
-  // Small lower service deck: just enough structure to visually anchor the
-  // final switchbacks, without dominating the camera bounds.
-  const platform = new THREE.Mesh(
-    new THREE.BoxGeometry(20, 0.45, 14),
-    darkSteelMaterial
-  );
-  platform.position.set(0, -2.05, -18);
-  platform.receiveShadow = true;
-  courseGroup.add(platform);
-
+  // Keep the machine suspended in the dark studio. Independent support
+  // columns and small foot pads provide structure without a slab crossing
+  // the portrait composition.
   makeLoopAndStructure();
   makeFinishFunnel();
 }
