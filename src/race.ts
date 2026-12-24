@@ -846,25 +846,29 @@ function updateCamera(delta: number, progress: number[]): void {
     const startPoint = centreCurve.getPointAt(startIndex / SAMPLE_COUNT);
     const startSide = cameraSideAt(startIndex);
     const startForward = cameraForwardAt(startIndex);
+    // High three-quarter angle looks down into the open trough instead of
+    // shooting across the near wall, which used to hide most of each marble.
     desiredCamera = startPoint.clone()
-      .addScaledVector(startSide, 16)
-      .add(vector(0, 7.5, 0))
-      .addScaledVector(startForward, -10);
+      .addScaledVector(startSide, 13)
+      .add(vector(0, 17, 0))
+      .addScaledVector(startForward, -7);
     lookTarget = startPoint.clone().addScaledVector(startForward, 1.5).add(vector(0, 0.35, 0));
     camera.position.copy(desiredCamera);
   } else if (raceFinished) {
     desiredCamera = midpoint.clone()
-      .add(side.clone().multiplyScalar(18))
-      .add(vector(0, 7, 0))
-      .add(forward.clone().multiplyScalar(-10));
+      .addScaledVector(side, 13)
+      .add(vector(0, 17, 0))
+      .addScaledVector(forward, -7);
     lookTarget = midpoint.clone().addScaledVector(tangent, 1.5);
     camera.position.lerp(desiredCamera, 1 - Math.exp(-Math.max(delta, 0.001) * 2.4));
   } else {
+    // Stay above the inner retaining rail so the lenses of both marbles
+    // remain visible through inversions and banked corners.
     desiredCamera = midpoint.clone()
-      .addScaledVector(side, 17)
-      .add(vector(0, 7.5, 0))
-      .addScaledVector(forward, -10.5);
-    lookTarget = midpoint.clone().addScaledVector(tangent, 1.25);
+      .addScaledVector(side, 13)
+      .add(vector(0, 17, 0))
+      .addScaledVector(forward, -7);
+    lookTarget = midpoint.clone().addScaledVector(forward, 1.2).add(vector(0, 0.35, 0));
     camera.position.lerp(desiredCamera, 1 - Math.exp(-Math.max(delta, 0.001) * 3.8));
   }
 
@@ -874,13 +878,24 @@ function updateCamera(delta: number, progress: number[]): void {
   void progress;
 }
 
-function getCameraVisibility(): Array<{ x: number; y: number; depth: number }> {
+function getCameraVisibility(): Array<{ x: number; y: number; depth: number; visible: boolean }> {
+  camera.updateMatrixWorld(true);
+  trackGroup.updateMatrixWorld(true);
+  const raycaster = new THREE.Raycaster();
   return marbleMeshes.map((mesh) => {
     const screen = mesh.position.clone().project(camera);
+    const direction = mesh.position.clone().sub(camera.position);
+    const marbleDistance = direction.length();
+    raycaster.set(camera.position, direction.normalize());
+    // The race lanes are open. A rail, support or another track section
+    // intersecting the sightline before the marble means the camera is blocked.
+    const blocked = raycaster.intersectObject(trackGroup, true)
+      .some((hit) => hit.distance < marbleDistance - MARBLE_RADIUS * 0.7);
     return {
       x: Number(((screen.x + 1) * 0.5).toFixed(4)),
       y: Number(((1 - screen.y) * 0.5).toFixed(4)),
-      depth: Number(screen.z.toFixed(4))
+      depth: Number(screen.z.toFixed(4)),
+      visible: !blocked
     };
   });
 }
