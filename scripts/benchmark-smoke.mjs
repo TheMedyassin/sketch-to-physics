@@ -1008,7 +1008,11 @@ try {
   if (!(await page.locator("#record-race").getAttribute("class"))?.includes("is-recording")) {
     throw new Error("The Reel recorder did not enter its recording state.");
   }
-  const raceDownloadPromise = page.waitForEvent("download", { timeout: 45000 });
+  // Observe the export without allowing a late browser-close rejection to
+  // replace the original race assertion with an unhandled promise error.
+  const raceDownloadPromise = page.waitForEvent("download", { timeout: 45000 })
+    .then((download) => ({ download }))
+    .catch((error) => ({ error }));
 
   try {
     // Remove only the countdown overlay in the QA capture; the production
@@ -1074,7 +1078,11 @@ try {
     throw new Error("Race completion or track-adherence diagnostics failed: " + JSON.stringify(finalStats));
   }
 
-  const raceDownload = await raceDownloadPromise;
+  const downloadResult = await raceDownloadPromise;
+  if (!("download" in downloadResult)) {
+    throw new Error("The Reel recorder did not emit a download: " + String(downloadResult.error));
+  }
+  const raceDownload = downloadResult.download;
   if (!raceDownload.suggestedFilename().endsWith(".webm")
     && !raceDownload.suggestedFilename().endsWith(".mp4")) {
     throw new Error("The Reel recorder did not export an MP4 or WebM file: " + raceDownload.suggestedFilename());
