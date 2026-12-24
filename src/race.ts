@@ -164,6 +164,28 @@ const transparentRailMaterial = new THREE.MeshPhysicalMaterial({
   clearcoatRoughness: 0.06
 });
 
+const undersideMaterial = new THREE.MeshStandardMaterial({
+  color: "#2e465a",
+  metalness: TEST_MODE ? 0.22 : 0.62,
+  roughness: 0.4
+});
+
+const blueAccentMaterial = new THREE.MeshStandardMaterial({
+  color: "#168cff",
+  emissive: "#0874dc",
+  emissiveIntensity: 0.72,
+  metalness: 0.5,
+  roughness: 0.22
+});
+
+const amberAccentMaterial = new THREE.MeshStandardMaterial({
+  color: "#ffc45d",
+  emissive: "#9a4b12",
+  emissiveIntensity: 0.56,
+  metalness: 0.58,
+  roughness: 0.24
+});
+
 const supportMaterial = new THREE.MeshStandardMaterial({
   color: "#8da5b6",
   metalness: TEST_MODE ? 0.2 : 0.62,
