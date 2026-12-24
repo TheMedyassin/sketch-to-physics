@@ -287,13 +287,13 @@ button, a { font: inherit; }
 .race-finish {
   position: absolute;
   z-index: 4;
-  top: 42%;
-  left: 9%;
-  right: 9%;
+  top: 25%;
+  left: 12%;
+  right: 12%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 24px 12px 22px;
+  padding: 16px 10px 15px;
   border: 1px solid rgba(225, 240, 251, 0.42);
   border-radius: 12px;
   background: rgba(4, 11, 19, 0.93);
