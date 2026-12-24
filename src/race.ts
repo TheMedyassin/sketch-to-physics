@@ -67,6 +67,7 @@ const progressFill = required<HTMLSpanElement>("#race-progress-fill");
 const phaseLabel = required<HTMLSpanElement>("#race-phase");
 const timerLabel = required<HTMLSpanElement>("#race-time");
 const leaderLabel = required<HTMLSpanElement>("#race-leader");
+const leaderTitle = required<HTMLSpanElement>("#race-leader-label");
 const countdown = required<HTMLDivElement>("#race-countdown");
 const finishPanel = required<HTMLDivElement>("#race-finish");
 const winnerLabel = required<HTMLElement>("#race-winner");
@@ -946,7 +947,13 @@ function updateProgressUi(): void {
   const average = (p0 + p1) * 0.5;
   progressFill.style.width = (average * 100).toFixed(1) + "%";
   phaseLabel.textContent = setPhase(average);
-  leaderLabel.textContent = p0 >= p1 ? runners[0]!.name : runners[1]!.name;
+  if (raceState === "finished") {
+    leaderTitle.textContent = "WINNER";
+    leaderLabel.textContent = winnerName || "NO FINISHER";
+  } else {
+    leaderTitle.textContent = "CURRENT LEAD";
+    leaderLabel.textContent = p0 >= p1 ? runners[0]!.name : runners[1]!.name;
+  }
   timerLabel.textContent = raceElapsed.toFixed(1) + "s";
   stage.dataset.progress = average.toFixed(4);
 }
@@ -1029,6 +1036,7 @@ function finishRace(): void {
   winnerLabel.textContent = winnerName || "NO FINISHER";
   winnerLabel.style.color = winnerIndex === 0 ? "#76c8ff" : "#ffc45d";
   phaseLabel.textContent = "PHOTO FINISH";
+  leaderTitle.textContent = "WINNER";
   leaderLabel.textContent = winnerName || "NO FINISHER";
   recordStatus.textContent = winnerName
     ? winnerName + " wins · saving the Reel"
