@@ -167,24 +167,33 @@ const transparentRailMaterial = new THREE.MeshPhysicalMaterial({
 
 const undersideMaterial = new THREE.MeshStandardMaterial({
   color: "#2e465a",
-  metalness: TEST_MODE ? 0.22 : 0.62,
-  roughness: 0.4
+  metalness: TEST_MODE ? 0.22 : 0.48,
+  roughness: 0.4,
+  transparent: true,
+  opacity: 0.58,
+  depthWrite: false
 });
 
 const blueAccentMaterial = new THREE.MeshStandardMaterial({
   color: "#168cff",
   emissive: "#0874dc",
-  emissiveIntensity: 0.72,
-  metalness: 0.5,
-  roughness: 0.22
+  emissiveIntensity: 0.54,
+  metalness: 0.34,
+  roughness: 0.22,
+  transparent: true,
+  opacity: 0.62,
+  depthWrite: false
 });
 
 const amberAccentMaterial = new THREE.MeshStandardMaterial({
   color: "#ffc45d",
   emissive: "#9a4b12",
-  emissiveIntensity: 0.56,
-  metalness: 0.58,
-  roughness: 0.24
+  emissiveIntensity: 0.46,
+  metalness: 0.38,
+  roughness: 0.24,
+  transparent: true,
+  opacity: 0.62,
+  depthWrite: false
 });
 
 const supportMaterial = new THREE.MeshStandardMaterial({
