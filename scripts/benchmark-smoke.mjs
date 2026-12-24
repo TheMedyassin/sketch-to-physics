@@ -999,6 +999,10 @@ try {
   const raceDownloadPromise = page.waitForEvent("download", { timeout: 45000 });
 
   try {
+    // Remove only the countdown overlay in the QA capture; the production
+    // race continues to show its normal 3–2–1–GO countdown.
+    await page.locator("#race-countdown").evaluate((element) => element.classList.remove("is-visible"));
+    await raceStage.screenshot({ path: "marble-grand-prix-start.png" });
     await page.waitForFunction(
       () => {
         const progress = Number(document.querySelector("#race-stage")?.dataset.progress ?? 0);
@@ -1008,6 +1012,19 @@ try {
       null,
       { timeout: 15000, polling: 40 }
     );
+    const midRaceDiagnostics = await page.evaluate(() => ({
+      stats: window.__MARBLE_RACE_TEST__?.getStats?.(),
+      marbles: window.__MARBLE_RACE_TEST__?.getMarbles?.()
+    }));
+    console.log(`[smoke] Mid-race visibility diagnostics: ${JSON.stringify(midRaceDiagnostics)}`);
+    if (midRaceDiagnostics.stats?.visibleMarbles !== 2
+      || midRaceDiagnostics.marbles?.length !== 2
+      || midRaceDiagnostics.marbles.some((marble) => marble.visible !== true
+        || Math.abs(marble.screen.x) > 0.86
+        || Math.abs(marble.screen.y) > 0.78)
+      || Math.abs(midRaceDiagnostics.marbles[0].screen.x - midRaceDiagnostics.marbles[1].screen.x) < 0.12) {
+      throw new Error("Both marbles must remain large and separately visible in the mid-race portrait camera: " + JSON.stringify(midRaceDiagnostics));
+    }
     await raceStage.screenshot({ path: "marble-grand-prix-midrace.png" });
     await page.waitForFunction(
       () => document.querySelector("#race-stage")?.dataset.raceState === "finished"
@@ -1029,7 +1046,7 @@ try {
   }
 
   const winner = await page.locator("#race-winner").textContent();
-  if (winner !== "AZURE" && winner !== "OBSIDIAN") {
+  if (winner !== "AZURE" && winner !== "EMBER") {
     throw new Error("The finish did not reveal a valid winner: " + winner);
   }
 
