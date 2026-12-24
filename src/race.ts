@@ -1253,7 +1253,8 @@ function exposeTestHooks(): void {
         );
         const hits = raycaster.intersectObjects(courseGroup.children, true);
         const opaqueBlocker = hits.find((hit) => {
-          const material = hit.object.material;
+          const mesh = hit.object as THREE.Mesh;
+          const material = mesh.material;
           const materials = Array.isArray(material) ? material : [material];
           return materials.some((entry) => !entry.transparent || entry.opacity >= 0.9);
         });
