@@ -16,6 +16,7 @@ const LANE_OFFSET = 1.68;
 const TRACK_HALF_WIDTH = 1.18;
 const PATH_SPACING = TEST_MODE ? 0.15 : 0.08;
 const MAX_SPEED = 26;
+const MIN_PROGRESS_SPEED = 3.2;
 const AIR_DRAG = 0.00115;
 
 type TrackFrame = {
@@ -940,9 +941,12 @@ function stepPhysics(): void {
     const acceleration = gravityAlongTrack - rollingResistance - aerodynamicDrag;
 
     const before = runner.distance;
+    // The course includes vertical loops and banked climbs. A small
+    // arcade anti-stall floor preserves forward motion through those sections
+    // so a runner cannot stop forever on a locally uphill segment.
     runner.speed = THREE.MathUtils.clamp(
       runner.speed + acceleration * FIXED_STEP,
-      0,
+      MIN_PROGRESS_SPEED,
       MAX_SPEED
     );
     runner.distance = Math.min(
