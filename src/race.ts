@@ -31,7 +31,7 @@ const MAX_SUBSTEPS = TEST_MODE ? 96 : 10;
 const GRAVITY = 9.81;
 const ROLLING_FACTOR = 5 / 7;
 const MARBLE_RADIUS = 0.82;
-const TRACK_HALF_WIDTH = 1.24;
+const TRACK_HALF_WIDTH = 1.6;
 const LANE_GAP = 1.5;
 const CAMERA_UP = new THREE.Vector3(0, 0.637, 0.771).normalize();
 const LANE_AXIS = new THREE.Vector3(0, 0.771, -0.637).normalize();
@@ -503,7 +503,7 @@ function makeChannelFloor(samples: TrackSample[], laneAccent: THREE.Material): v
       const bottom = sample.position.clone()
         .addScaledVector(sample.side, sign * TRACK_HALF_WIDTH * 0.96)
         .addScaledVector(sample.up, 0.19 * 0.96 * 0.96);
-      const top = bottom.clone().addScaledVector(sample.up, 0.66);
+      const top = bottom.clone().addScaledVector(sample.up, 0.82);
       railPoints.push(top);
       accentPoints.push(top.clone().addScaledVector(sample.side, -sign * 0.035));
       panelPositions.push(bottom.x, bottom.y, bottom.z, top.x, top.y, top.z);
@@ -809,7 +809,9 @@ function fitWideCamera(): void {
   const target = bounds.getCenter(new THREE.Vector3());
   target.y += 0.3;
   camera.up.copy(CAMERA_UP);
-  camera.position.copy(target).add(new THREE.Vector3(88, 0, 0));
+  // Elevated three-quarter angle reveals the U-channel floor and keeps the
+  // two lanes separated in the portrait frame instead of looking edge-on.
+  camera.position.copy(target).add(new THREE.Vector3(75, 70, 0));
   camera.lookAt(target);
   const aspect = WIDTH / HEIGHT;
   const frameHeight = 76;
@@ -843,7 +845,7 @@ function updateCamera(delta: number): void {
     const targetHeight = THREE.MathUtils.clamp(25 + separation * 0.72, 25, 48);
     const fullHeight = camera.top - camera.bottom;
     camera.zoom = THREE.MathUtils.clamp(fullHeight / targetHeight, 0.85, 1.85);
-    const desired = midpoint.clone().add(new THREE.Vector3(58, 0, 0));
+    const desired = midpoint.clone().add(new THREE.Vector3(50, 46, 0));
     camera.up.copy(CAMERA_UP);
     camera.position.lerp(desired, 1 - Math.pow(0.0002, Math.max(delta, 0.001)));
     camera.lookAt(midpoint);
