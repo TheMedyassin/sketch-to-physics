@@ -1073,6 +1073,7 @@ try {
     || finalStats.physicsSteps < 100
     || finalStats.progressBins?.length !== 2
     || finalStats.progressBins.some((count) => count < 20)
+    || finalStats.unoccludedMarbles !== 2
     || finalStats.courseAdherence?.length !== 2
     || finalStats.courseAdherence.some((distance) => distance > 0.01)) {
     throw new Error("Race completion or track-adherence diagnostics failed: " + JSON.stringify(finalStats));
