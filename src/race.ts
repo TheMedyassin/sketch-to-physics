@@ -184,14 +184,14 @@ function smoothStep01(value: number): number {
  */
 function buildCourseCurve(): THREE.CatmullRomCurve3 {
   const controls = [
-    vector(0, 30, 24),
-    vector(0, 28, 13),
-    vector(3, 25, 2),
-    vector(12, 22, -13),
-    vector(21, 20, -30),
-    vector(22, 18, -46),
-    vector(14, 16, -58),
-    vector(8, 13, -69),
+    vector(0, 34, 25),
+    vector(0, 29, 14),
+    vector(3, 24, 2),
+    vector(12, 21, -13),
+    vector(21, 18, -30),
+    vector(22, 16, -46),
+    vector(14, 14, -58),
+    vector(8, 12, -69),
     vector(0, 10, -73)
   ];
 
@@ -635,7 +635,7 @@ async function createPhysics(): Promise<void> {
         rotation,
         [floorHalfWidth, floorHalfThickness, halfLength],
         "channel-floor",
-        0.38
+        0.045
       );
 
       for (const railSign of [-1, 1]) {
@@ -648,7 +648,7 @@ async function createPhysics(): Promise<void> {
           rotation,
           [railHalfWidth, railHalfHeight, halfLength],
           "channel-rail",
-          0.32
+          0.12
         );
       }
     }
@@ -663,12 +663,12 @@ async function createPhysics(): Promise<void> {
         .setTranslation(start.x, start.y, start.z)
         .setCanSleep(false)
         .setCcdEnabled(true)
-        .setLinearDamping(0.16)
+        .setLinearDamping(0.015)
         .setAngularDamping(0.025)
     );
     const collider = physicsWorld.createCollider(
       RAPIER.ColliderDesc.ball(MARBLE_RADIUS)
-        .setFriction(0.38)
+        .setFriction(0.06)
         .setRestitution(0.025),
       body
     );
