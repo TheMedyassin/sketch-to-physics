@@ -1054,7 +1054,7 @@ try {
     throw new Error(`Physical marble race did not reach the finish. Diagnostics: ${JSON.stringify(failedRaceDiagnostics)}. Original error: ${String(error)}`);
   }
   const raceWinner = await page.locator("#race-winner").textContent();
-  if (raceWinner !== "CYAN" && raceWinner !== "MAGENTA") {
+  if (raceWinner !== "CYAN" && raceWinner !== "CORAL") {
     throw new Error(`The physical race did not reveal a valid winner: ${raceWinner}`);
   }
   const finalRaceStats = await page.evaluate(() => window.__MARBLE_RACE_TEST__?.getStats?.() ?? null);
