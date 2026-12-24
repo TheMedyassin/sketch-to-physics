@@ -71,7 +71,16 @@ let physicsWorld: any = null;
 let marbleBodies: any[] = [];
 let marbleColliders: any[] = [];
 let trackColliders: any[] = [];
-let trackColliderMeta = new Map<number, { index: number; surface: string }>();
+let trackColliderMeta = new Map<number, {
+  index: number;
+  surface: string;
+  laneIndex: number;
+  segment: number;
+  middleT: number;
+  pathX: number;
+  pathY: number;
+  pathZ: number;
+}>();
 let trackContactChecks = [0, 0];
 let trackContactFrames = [0, 0];
 let trackContactBins: number[][] = [Array(24).fill(0), Array(24).fill(0)];
@@ -627,7 +636,7 @@ async function createPhysics(): Promise<void> {
   const railHalfHeight = 0.43;
   const segmentOverlap = 0.14;
 
-  laneSigns.forEach((laneSign) => {
+  laneSigns.forEach((laneSign, laneIndex) => {
     for (let segment = 0; segment < collisionIntervals; segment += 1) {
       const startT = segment / collisionIntervals;
       const endT = (segment + 1) / collisionIntervals;
@@ -660,7 +669,10 @@ async function createPhysics(): Promise<void> {
         .setRestitution(0.004);
       const floorCollider = physicsWorld.createCollider(floor, fixedTrackBody);
       const floorIndex = trackColliders.push(floorCollider) - 1;
-      trackColliderMeta.set(floorCollider.handle, { index: floorIndex, surface: "channel-floor" });
+      trackColliderMeta.set(floorCollider.handle, {
+        index: floorIndex, surface: "channel-floor", laneIndex, segment, middleT,
+        pathX: pathCentre.x, pathY: pathCentre.y, pathZ: pathCentre.z
+      });
 
       for (const railSign of [-1, 1]) {
         const railCentre = pathCentre.clone()
@@ -673,7 +685,10 @@ async function createPhysics(): Promise<void> {
           .setRestitution(0.006);
         const railCollider = physicsWorld.createCollider(rail, fixedTrackBody);
         const railIndex = trackColliders.push(railCollider) - 1;
-        trackColliderMeta.set(railCollider.handle, { index: railIndex, surface: "channel-rail" });
+        trackColliderMeta.set(railCollider.handle, {
+          index: railIndex, surface: "channel-rail", laneIndex, segment, middleT,
+          pathX: pathCentre.x, pathY: pathCentre.y, pathZ: pathCentre.z
+        });
       }
     }
   });
@@ -789,7 +804,11 @@ function closestSample(position: THREE.Vector3, samples: THREE.Vector3[], previo
   return bestIndex;
 }
 
-function getTrackContactDetails(index: number): Array<{ colliderIndex: number; surface: string; contacts: number }> {
+function getTrackContactDetails(index: number): Array<{
+  colliderIndex: number; surface: string; contacts: number;
+  laneIndex: number; segment: number; middleT: number;
+  pathX: number; pathY: number; pathZ: number;
+}> {
   if (!physicsWorld || !marbleColliders[index]) return [];
   const contacts: Array<{ colliderIndex: number; surface: string; contacts: number }> = [];
   physicsWorld.contactPairsWith(marbleColliders[index], (otherCollider: any) => {
@@ -803,7 +822,13 @@ function getTrackContactDetails(index: number): Array<{ colliderIndex: number; s
       else contacts.push({
         colliderIndex: metadata.index,
         surface: metadata.surface,
-        contacts: count
+        contacts: count,
+        laneIndex: metadata.laneIndex,
+        segment: metadata.segment,
+        middleT: metadata.middleT,
+        pathX: Number(metadata.pathX.toFixed(3)),
+        pathY: Number(metadata.pathY.toFixed(3)),
+        pathZ: Number(metadata.pathZ.toFixed(3))
       });
     });
   });
