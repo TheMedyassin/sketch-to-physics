@@ -781,7 +781,6 @@ for (const runner of runners) {
 let raceState: RaceState = "loading";
 let cameraMode: CameraMode = "duo";
 let cameraTarget = new THREE.Vector3();
-let cameraHeading = new THREE.Vector3(0, 0, 1);
 let raceElapsed = 0;
 let firstFinishAt: number | null = null;
 let winnerName: RunnerName | "" = "";
