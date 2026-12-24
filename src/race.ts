@@ -203,10 +203,13 @@ const supportMaterial = new THREE.MeshStandardMaterial({
 });
 
 const funnelMaterial = new THREE.MeshPhysicalMaterial({
-  color: "#243a4c",
-  metalness: 0.62,
-  roughness: 0.34,
-  clearcoat: 0.6,
+  color: "#83abc4",
+  metalness: 0.12,
+  roughness: 0.17,
+  transparent: true,
+  opacity: 0.28,
+  depthWrite: false,
+  clearcoat: 0.8,
   side: THREE.DoubleSide
 });
 
@@ -631,6 +634,7 @@ function makeStageStructure(centreline: THREE.Vector3[]): void {
       roughness: 0.88
     })
   );
+  ground.name = "Stage backdrop ground";
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(4, -11.5, -17);
   ground.receiveShadow = true;
@@ -1256,8 +1260,15 @@ function exposeTestHooks(): void {
           0.1,
           Math.max(0.1, targetDistance - MARBLE_RADIUS * 1.25)
         );
-        const hits = raycaster.intersectObjects(courseGroup.children, true);
+        const visibleCourseObjects = [
+          ...courseGroup.children,
+          ...decorationGroup.children
+        ];
+        const hits = raycaster.intersectObjects(visibleCourseObjects, true);
         const opaqueBlocker = hits.find((hit) => {
+          // The distant stage floor is a backdrop, not an obstacle between
+          // the camera and a racer; every other rendered course object counts.
+          if (hit.object.name === "Stage backdrop ground") return false;
           const mesh = hit.object as THREE.Mesh;
           const material = mesh.material;
           const materials = Array.isArray(material) ? material : [material];
