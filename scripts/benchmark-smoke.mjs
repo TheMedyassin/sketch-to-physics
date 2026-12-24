@@ -1066,6 +1066,11 @@ try {
   if (winner !== "AZURE" && winner !== "EMBER") {
     throw new Error("The finish did not reveal a valid winner: " + winner);
   }
+  const winnerHudTitle = await page.locator("#race-leader-label").textContent();
+  const winnerHudName = await page.locator("#race-leader").textContent();
+  if (winnerHudTitle?.trim() !== "WINNER" || winnerHudName?.trim() !== winner) {
+    throw new Error("The finish HUD does not match the actual winner: " + JSON.stringify({ winner, winnerHudTitle, winnerHudName }));
+  }
 
   const finalDiagnostics = await page.evaluate(() => {
     const stage = document.querySelector("#race-stage");
