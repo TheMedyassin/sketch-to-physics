@@ -947,7 +947,7 @@ function resetRace(): void {
     }, 1440));
   }
 
-  const releaseDelay = TEST_MODE ? 2500 : 2180;
+  const releaseDelay = TEST_MODE ? 9000 : 2180;
   countdownTimers.push(window.setTimeout(() => {
     countdown.classList.remove("is-visible");
     raceRunning = true;
