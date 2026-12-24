@@ -947,7 +947,7 @@ try {
   try {
     await page.waitForFunction(
       () => document.querySelector("#race-stage canvas") !== null
-        && document.querySelector("#race-stage")?.dataset.trackQuality === "full-physics-v3"
+        && document.querySelector("#race-stage")?.dataset.trackQuality === "parallel-vertical-double-loop-v5"
         && document.querySelector("#race-stage")?.dataset.physicsEngine === "rapier3d"
         && document.querySelector("#race-stage")?.dataset.raceState === "countdown",
       null,
@@ -1035,12 +1035,15 @@ try {
   console.log(`[smoke] Physical track-contact diagnostics: ${JSON.stringify({
     ratios: finalRaceStats.trackContactRatios,
     coverageBins: finalRaceStats.trackContactCoverage,
-    frames: finalRaceStats.trackContactFrames
+    frames: finalRaceStats.trackContactFrames,
+    cameraVisibilityRatio: finalRaceStats.cameraVisibilityRatio
   })}`);
+  await saveRaceCanvas("marble-grand-prix-finish.png");
   if (finalRaceStats.trackContactRatios?.length !== 2
     || finalRaceStats.trackContactCoverage?.length !== 2
     || finalRaceStats.trackContactRatios.some((ratio) => ratio < 0.3)
-    || finalRaceStats.trackContactCoverage.some((coverage) => coverage < 16)) {
+    || finalRaceStats.trackContactCoverage.some((coverage) => coverage < 16)
+    || finalRaceStats.cameraVisibilityRatio < 0.92) {
     throw new Error(`Both marbles must maintain real contact with the engineered track across most course sections: ${JSON.stringify(finalRaceStats)}`);
   }
   const [raceDownload] = await Promise.all([
