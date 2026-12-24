@@ -204,12 +204,12 @@ const supportMaterial = new THREE.MeshStandardMaterial({
 
 const funnelMaterial = new THREE.MeshPhysicalMaterial({
   color: "#83abc4",
-  metalness: 0.12,
-  roughness: 0.17,
+  metalness: 0.08,
+  roughness: 0.2,
   transparent: true,
-  opacity: 0.28,
+  opacity: 0.10,
   depthWrite: false,
-  clearcoat: 0.8,
+  clearcoat: 0.72,
   side: THREE.DoubleSide
 });
 
@@ -1019,6 +1019,7 @@ function finishRace(): void {
   winnerLabel.textContent = winnerName || "NO FINISHER";
   winnerLabel.style.color = winnerIndex === 0 ? "#76c8ff" : "#ffc45d";
   phaseLabel.textContent = "PHOTO FINISH";
+  leaderLabel.textContent = winnerName || "NO FINISHER";
   recordStatus.textContent = winnerName
     ? winnerName + " wins · saving the Reel"
     : "Race ended without a finisher";
