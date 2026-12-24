@@ -44,8 +44,11 @@ jobs:
         with:
           name: marble-grand-prix-visual-qa
           path: |
-            marble-grand-prix-preview.png
+            marble-grand-prix-start.png
+            marble-grand-prix-midrace.png
+            marble-grand-prix-finish.png
             marble-grand-prix-failed.png
+            marble-grand-prix-startup.png
           if-no-files-found: ignore
       - name: Upload site
         if: github.event_name != 'pull_request'
