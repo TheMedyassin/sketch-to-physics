@@ -287,7 +287,8 @@ button, a { font: inherit; }
 .race-finish {
   position: absolute;
   z-index: 4;
-  top: 25%;
+  top: auto;
+  bottom: 14%;
   left: 12%;
   right: 12%;
   display: flex;
