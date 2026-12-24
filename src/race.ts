@@ -229,8 +229,9 @@ function appendSpline(target: THREE.Vector3[], coordinates: number[][], steps: n
 function buildCoursePoints(): THREE.Vector3[] {
   const points: THREE.Vector3[] = [];
 
+  // The opening descent stays isolated from the return side of the vertical
+  // loop. A dedicated connector moves the inversion into its own rear bay.
   appendLine(points, vector(0, 26, 18), vector(0, 16, 4), 100);
-
   appendBezier(
     points,
     vector(0, 16, 4),
@@ -239,9 +240,12 @@ function buildCoursePoints(): THREE.Vector3[] {
     vector(0, 9, -8),
     110
   );
+  appendLine(points, vector(0, 9, -8), vector(0, 9, -15.5), 56);
 
+  // Varying-radius teardrop loop. The broad bottom and tighter crown make
+  // the inversion more progressive than a single-radius circular loop.
   const loopBaseY = 9;
-  const loopBaseZ = -8;
+  const loopBaseZ = -15.5;
   const loopHeight = 10.2;
   const loopBottomRadius = 6.2;
   const loopTopRadius = 3.7;
@@ -256,10 +260,11 @@ function buildCoursePoints(): THREE.Vector3[] {
     );
   });
 
-  appendLine(points, vector(0, 9, -8), vector(0, 9, -19), 70);
+  // Exit line continues away from the launch instead of returning through it.
+  appendLine(points, vector(0, 9, -15.5), vector(0, 9, -26.5), 70);
 
   const helixCentreX = 4.8;
-  const helixCentreZ = -19;
+  const helixCentreZ = -26.5;
   const helixRadius = 4.8;
   appendParametric(points, 420, (t) => {
     const angle = Math.PI + Math.PI * 4 * t;
@@ -270,23 +275,24 @@ function buildCoursePoints(): THREE.Vector3[] {
     );
   });
 
+  // Twin-flowing S bends, shifted with the rear bay to preserve clearance.
   appendSpline(points, [
-    [0, 3, -19],
-    [3.5, 2.2, -24],
-    [7, 1.4, -29],
-    [7.4, 0.7, -34],
-    [4.5, 0.0, -39],
-    [-1.5, -0.8, -44],
-    [-6.8, -1.5, -49],
-    [-7.2, -2.2, -54],
-    [-3.8, -2.9, -59],
-    [0, -3.6, -62]
+    [0, 3, -26.5],
+    [3.5, 2.2, -31.5],
+    [7, 1.4, -36.5],
+    [7.4, 0.7, -41.5],
+    [4.5, 0.0, -46.5],
+    [-1.5, -0.8, -51.5],
+    [-6.8, -1.5, -56.5],
+    [-7.2, -2.2, -61.5],
+    [-3.8, -2.9, -66.5],
+    [0, -3.6, -69.5]
   ], 260);
 
-  appendLine(points, vector(0, -3.6, -62), vector(0, -3.6, -68), 48);
+  appendLine(points, vector(0, -3.6, -69.5), vector(0, -3.6, -75.5), 48);
 
   const lowerCentreX = 4.1;
-  const lowerCentreZ = -68;
+  const lowerCentreZ = -75.5;
   const lowerRadius = 4.1;
   appendParametric(points, 320, (t) => {
     const angle = Math.PI + Math.PI * 4 * t;
@@ -299,17 +305,17 @@ function buildCoursePoints(): THREE.Vector3[] {
 
   appendBezier(
     points,
-    vector(0, -8.6, -68),
-    vector(0, -9.4, -72),
-    vector(2.2, -11.3, -76),
-    vector(4.1, -12.1, -80),
+    vector(0, -8.6, -75.5),
+    vector(0, -9.4, -79.5),
+    vector(2.2, -11.3, -83.5),
+    vector(4.1, -12.1, -87.5),
     100
   );
 
   const finishCentreX = 4.1;
-  const finishCentreZ = -83.2;
+  const finishCentreZ = -90.7;
   appendParametric(points, 180, (t) => {
-    const angle = Math.PI / 2 + Math.PI * 2 * 1.0 * t;
+    const angle = Math.PI / 2 + Math.PI * 2 * t;
     const radius = THREE.MathUtils.lerp(3.2, 0.72, t);
     return vector(
       finishCentreX + radius * Math.cos(angle),
@@ -318,7 +324,14 @@ function buildCoursePoints(): THREE.Vector3[] {
     );
   });
 
-  appendLine(points, vector(4.1, -13.2, -83.2), vector(4.1, -13.5, -85.5), 32);
+  // The final outlet follows the spiral's tangent rather than reversing
+  // toward the track centre and creating a tiny hidden collision lip.
+  appendLine(
+    points,
+    vector(finishCentreX, -13.2, finishCentreZ + 0.72),
+    vector(0, -13.5, finishCentreZ + 0.72),
+    48
+  );
   return points;
 }
 
