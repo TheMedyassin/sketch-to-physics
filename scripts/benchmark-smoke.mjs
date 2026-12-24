@@ -947,7 +947,7 @@ try {
   try {
     await page.waitForFunction(
       () => document.querySelector("#race-stage canvas") !== null
-        && document.querySelector("#race-stage")?.dataset.trackQuality === "full-physics-v3"
+        && document.querySelector("#race-stage")?.dataset.trackQuality === "vortex-twin-lane-v1"
         && document.querySelector("#race-stage")?.dataset.physicsEngine === "rapier3d"
         && document.querySelector("#race-stage")?.dataset.raceState === "countdown",
       null,
@@ -973,20 +973,28 @@ try {
     marbles: window.__MARBLE_RACE_TEST__?.getMarbles?.()
   }));
   console.log(`[smoke] Marble Grand Prix initial diagnostics: ${JSON.stringify(raceDiagnostics)}`);
-  if (raceDiagnostics.stage.raceState !== "countdown"
+  if (!["countdown", "racing"].includes(raceDiagnostics.stage.raceState)
     || raceDiagnostics.stats?.engine !== "rapier3d"
     || raceDiagnostics.stats?.mode !== "rigid-body"
-    || raceDiagnostics.stats?.courseLength < 180
+    || raceDiagnostics.stats?.courseLength < 150
     || raceDiagnostics.marbles?.length !== 2
     || raceDiagnostics.marbles.some((marble) =>
       !Number.isFinite(marble.distanceFromExpectedRollingCentre)
-      || marble.distanceFromExpectedRollingCentre > 0.05
+      || marble.distanceFromExpectedRollingCentre > 0.12
     )
     || Math.abs(raceDiagnostics.marbles[0].y - raceDiagnostics.marbles[1].y) > 0.8
     || Math.hypot(
       raceDiagnostics.marbles[0].x - raceDiagnostics.marbles[1].x,
       raceDiagnostics.marbles[0].z - raceDiagnostics.marbles[1].z
-    ) < 1.2) {
+    ) < 1.2
+    || raceDiagnostics.stats?.cameraVisibility?.length !== 2
+    || raceDiagnostics.stats.cameraVisibility.some((point) =>
+      !Number.isFinite(point.x) || !Number.isFinite(point.y)
+      || point.x < 0.08 || point.x > 0.92
+      || point.y < 0.08 || point.y > 0.92
+      || point.depth < -1 || point.depth > 1
+      || point.visible !== true
+    )) {
     throw new Error(`The rebuilt course or marble start/contact diagnostics are invalid: ${JSON.stringify(raceDiagnostics)}`);
   }
 
@@ -1000,6 +1008,39 @@ try {
   if (!(await page.locator("#record-race").getAttribute("class"))?.includes("is-recording")) {
     throw new Error("The Reel recorder did not enter its recording state.");
   }
+
+  // Sample the actual projected sightlines throughout the race, not just once.
+  await page.evaluate(() => {
+    const target = window;
+    target.__CAMERA_VISIBILITY_SAMPLES__ = [];
+    target.__CAMERA_VISIBILITY_TIMER__ = window.setInterval(() => {
+      const points = target.__MARBLE_RACE_TEST__?.getStats?.()?.cameraVisibility ?? [];
+      if (points.length === 2) target.__CAMERA_VISIBILITY_SAMPLES__.push(points);
+    }, 300);
+  });
+
+  await page.waitForFunction(
+    () => document.querySelector("#race-stage")?.dataset.raceState === "racing"
+      && Number(document.querySelector("#race-stage")?.dataset.physicsSteps ?? 0) > 40,
+    null,
+    { timeout: 12000, polling: 50 }
+  );
+  await page.waitForTimeout(650);
+  const midRaceVisibility = await page.evaluate(() =>
+    window.__MARBLE_RACE_TEST__?.getStats?.()?.cameraVisibility ?? []
+  );
+  console.log(`[smoke] Mid-race portrait camera visibility: ${JSON.stringify(midRaceVisibility)}`);
+  if (midRaceVisibility.length !== 2 || midRaceVisibility.some((point) =>
+    !Number.isFinite(point.x) || !Number.isFinite(point.y)
+    || point.x < 0.06 || point.x > 0.94
+    || point.y < 0.06 || point.y > 0.94
+    || point.depth < -1 || point.depth > 1
+    || point.visible !== true
+  )) {
+    throw new Error(`Both marbles must remain inside the 9:16 camera frame during the race: ${JSON.stringify(midRaceVisibility)}`);
+  }
+  await saveRaceCanvas("marble-grand-prix-midrace.png");
+
   try {
     await page.waitForFunction(
       () => document.querySelector("#race-stage")?.dataset.raceState === "finished"
@@ -1024,8 +1065,29 @@ try {
     await saveRaceCanvas("marble-grand-prix-failed.png").catch(() => undefined);
     throw new Error(`Physical marble race did not reach the finish. Diagnostics: ${JSON.stringify(failedRaceDiagnostics)}. Original error: ${String(error)}`);
   }
+  const cameraAudit = await page.evaluate(() => {
+    const target = window;
+    window.clearInterval(target.__CAMERA_VISIBILITY_TIMER__);
+    const samples = target.__CAMERA_VISIBILITY_SAMPLES__ ?? [];
+    return {
+      sampleCount: samples.length,
+      blockedFrames: samples.flatMap((frame, frameIndex) =>
+        frame.map((point, marbleIndex) => ({
+          frameIndex, marbleIndex, ...point
+        })).filter((point) => point.visible !== true
+          || point.x < 0.04 || point.x > 0.96
+          || point.y < 0.04 || point.y > 0.96
+          || point.depth < -1 || point.depth > 1)
+      ).slice(0, 20)
+    };
+  });
+  console.log(`[smoke] Full-race camera visibility audit: ${JSON.stringify(cameraAudit)}`);
+  if (cameraAudit.sampleCount < 8 || cameraAudit.blockedFrames.length > 0) {
+    throw new Error(`The portrait camera must keep both marbles unobstructed throughout the race: ${JSON.stringify(cameraAudit)}`);
+  }
+
   const raceWinner = await page.locator("#race-winner").textContent();
-  if (raceWinner !== "CYAN" && raceWinner !== "MAGENTA") {
+  if (raceWinner !== "CYAN" && raceWinner !== "CORAL") {
     throw new Error(`The physical race did not reveal a valid winner: ${raceWinner}`);
   }
   const finalRaceStats = await page.evaluate(() => window.__MARBLE_RACE_TEST__?.getStats?.() ?? null);
@@ -1039,8 +1101,8 @@ try {
   })}`);
   if (finalRaceStats.trackContactRatios?.length !== 2
     || finalRaceStats.trackContactCoverage?.length !== 2
-    || finalRaceStats.trackContactRatios.some((ratio) => ratio < 0.3)
-    || finalRaceStats.trackContactCoverage.some((coverage) => coverage < 16)) {
+    || finalRaceStats.trackContactRatios.some((ratio) => ratio < 0.6)
+    || finalRaceStats.trackContactCoverage.some((coverage) => coverage < 18)) {
     throw new Error(`Both marbles must maintain real contact with the engineered track across most course sections: ${JSON.stringify(finalRaceStats)}`);
   }
   const [raceDownload] = await Promise.all([
@@ -1050,7 +1112,7 @@ try {
   if (!raceDownload.suggestedFilename().endsWith(".webm")) {
     throw new Error(`The Reel recording did not produce a WebM file: ${raceDownload.suggestedFilename()}`);
   }
-  console.log(`[smoke] Marble Grand Prix passed: ${raceDiagnostics.stats.courseLength.toFixed(1)}-unit course, Rapier rigid bodies, 9:16 recording, winner (${raceWinner}), ${finalRaceStats.steps} physics steps, and downloadable WebM.`);
+  console.log(`[smoke] Marble Grand Prix passed: ${raceDiagnostics.stats.courseLength.toFixed(1)}-unit twin-lane course, Rapier rigid bodies, verified portrait camera visibility, winner (${raceWinner}), ${finalRaceStats.steps} physics steps, and downloadable WebM.`);
 
 
 } finally {
