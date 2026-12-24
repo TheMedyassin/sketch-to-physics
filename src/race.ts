@@ -387,9 +387,9 @@ type ChannelBuild = {
 
 function buildChannel(sign: number): ChannelBuild {
   const profile: Array<[number, number]> = [
-    [-0.80, -0.18], [-0.85, 0.25], [-0.71, 0.75], [-0.52, 0.90],
-    [-0.43, 0.15], [0.43, 0.15], [0.52, 0.90], [0.71, 0.75],
-    [0.85, 0.25], [0.80, -0.18]
+    [-0.94, -0.18], [-0.98, 0.25], [-0.82, 0.75], [-0.70, 0.90],
+    [-0.57, 0.15], [0.57, 0.15], [0.70, 0.90], [0.82, 0.75],
+    [0.98, 0.25], [0.94, -0.18]
   ];
   const positions: number[] = [];
   const indices: number[] = [];
@@ -450,7 +450,7 @@ function makeEdgeCurve(laneSign: number, edgeSign: number): THREE.CatmullRomCurv
     const t = i / 360;
     const frameIndex = Math.round(t * SAMPLE_COUNT);
     const point = centreCurve.getPointAt(t)
-      .addScaledVector(centreFrames.sides[frameIndex]!, laneSign * LANE_OFFSET + edgeSign * 0.69)
+      .addScaledVector(centreFrames.sides[frameIndex]!, laneSign * LANE_OFFSET + edgeSign * 0.84)
       .addScaledVector(centreFrames.ups[frameIndex]!, 0.27);
     points.push(point);
   }
@@ -592,7 +592,7 @@ async function createPhysics(): Promise<void> {
    * transition index and no glass roof collider hiding the racers.
    */
   const collisionIntervals = Math.max(1, Math.ceil(centreLength / 0.42));
-  const floorHalfWidth = 0.43;
+  const floorHalfWidth = 0.57;
   const floorHalfThickness = 0.13;
   const railHalfWidth = 0.13;
   const railHalfHeight = 0.43;
@@ -635,7 +635,7 @@ async function createPhysics(): Promise<void> {
 
       for (const railSign of [-1, 1]) {
         const railCentre = pathCentre.clone()
-          .addScaledVector(side, railSign * 0.56)
+          .addScaledVector(side, railSign * 0.70)
           .addScaledVector(up, 0.55);
         const rail = RAPIER.ColliderDesc.cuboid(railHalfWidth, railHalfHeight, halfLength)
           .setTranslation(railCentre.x, railCentre.y, railCentre.z)
