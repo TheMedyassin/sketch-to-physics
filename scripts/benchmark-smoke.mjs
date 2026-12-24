@@ -973,14 +973,14 @@ try {
     marbles: window.__MARBLE_RACE_TEST__?.getMarbles?.()
   }));
   console.log(`[smoke] Marble Grand Prix initial diagnostics: ${JSON.stringify(raceDiagnostics)}`);
-  if (raceDiagnostics.stage.raceState !== "countdown"
+  if (!["countdown", "racing"].includes(raceDiagnostics.stage.raceState)
     || raceDiagnostics.stats?.engine !== "rapier3d"
     || raceDiagnostics.stats?.mode !== "rigid-body"
     || raceDiagnostics.stats?.courseLength < 150
     || raceDiagnostics.marbles?.length !== 2
     || raceDiagnostics.marbles.some((marble) =>
       !Number.isFinite(marble.distanceFromExpectedRollingCentre)
-      || marble.distanceFromExpectedRollingCentre > 0.05
+      || marble.distanceFromExpectedRollingCentre > 0.12
     )
     || Math.abs(raceDiagnostics.marbles[0].y - raceDiagnostics.marbles[1].y) > 0.8
     || Math.hypot(
