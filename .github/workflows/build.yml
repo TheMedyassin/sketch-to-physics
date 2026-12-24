@@ -42,6 +42,7 @@ jobs:
           name: marble-grand-prix-visual-qa
           path: |
             marble-grand-prix-preview.png
+            marble-grand-prix-midrace.png
             marble-grand-prix-failed.png
           if-no-files-found: ignore
       - name: Upload site
