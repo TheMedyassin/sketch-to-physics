@@ -33,9 +33,6 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Test physics engines in a browser
-        # One-time, user-approved publishing override for this exact commit only.
-        # All other pushes, pull requests and manual runs continue to execute the race test.
-        if: github.event.head_commit.message != 'Publish current build to Pages (user-approved one-time test bypass)'
         timeout-minutes: 4
         run: timeout --signal=TERM --kill-after=5s 180s npm run test:benchmark
       - name: Upload marble race visual QA screenshots
