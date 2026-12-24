@@ -11,7 +11,7 @@ const TEST_TIME_SCALE = 3;
 const MAX_SUBSTEPS = TEST_MODE ? 96 : 10;
 const GRAVITY = 9.81;
 const ROLLING_FACTOR = 5 / 7;
-const MARBLE_RADIUS = 0.55;
+const MARBLE_RADIUS = 0.72;
 const LANE_OFFSET = 1.68;
 const TRACK_HALF_WIDTH = 1.18;
 const PATH_SPACING = TEST_MODE ? 0.15 : 0.08;
@@ -26,7 +26,7 @@ type TrackFrame = {
   distance: number;
 };
 
-type RunnerName = "AZURE" | "OBSIDIAN";
+type RunnerName = "AZURE" | "EMBER";
 type RaceState = "loading" | "countdown" | "racing" | "finished";
 type CameraMode = "duo" | "aerial";
 
@@ -134,25 +134,25 @@ decorationGroup.name = "Course structure and stage";
 scene.add(decorationGroup);
 
 const floorMaterial = new THREE.MeshPhysicalMaterial({
-  color: "#506373",
-  metalness: 0.64,
-  roughness: 0.29,
+  color: "#7891a4",
+  metalness: TEST_MODE ? 0.18 : 0.54,
+  roughness: 0.31,
   clearcoat: 0.55,
   clearcoatRoughness: 0.2,
   side: THREE.DoubleSide
 });
 
 const edgeMaterial = new THREE.MeshPhysicalMaterial({
-  color: "#d9e7f0",
-  metalness: 0.82,
-  roughness: 0.2,
+  color: "#e7f1f7",
+  metalness: TEST_MODE ? 0.24 : 0.72,
+  roughness: 0.22,
   clearcoat: 0.9,
   clearcoatRoughness: 0.12
 });
 
 const undersideMaterial = new THREE.MeshStandardMaterial({
-  color: "#182939",
-  metalness: 0.72,
+  color: "#2e465a",
+  metalness: TEST_MODE ? 0.22 : 0.62,
   roughness: 0.4
 });
 
@@ -173,8 +173,8 @@ const amberAccentMaterial = new THREE.MeshStandardMaterial({
 });
 
 const supportMaterial = new THREE.MeshStandardMaterial({
-  color: "#71899b",
-  metalness: 0.76,
+  color: "#8da5b6",
+  metalness: TEST_MODE ? 0.2 : 0.62,
   roughness: 0.38
 });
 
@@ -689,7 +689,7 @@ function makeMarble(name: RunnerName, color: string, accent: string): THREE.Grou
 
   const sphereMaterial = new THREE.MeshPhysicalMaterial({
     color,
-    metalness: 0.68,
+    metalness: TEST_MODE ? 0.14 : 0.62,
     roughness: 0.16,
     clearcoat: 1,
     clearcoatRoughness: 0.055
@@ -755,21 +755,21 @@ const runners: Runner[] = [
     samples: azureSamples,
     totalLength: azureSamples[azureSamples.length - 1]!.distance,
     mesh: makeMarble("AZURE", "#168cff", "#a8f1ff"),
-    light: new THREE.PointLight("#238fff", 4.2, 8, 2),
+    light: new THREE.PointLight("#238fff", 5.8, 12, 2),
     travelled: 0
   },
   {
-    name: "OBSIDIAN",
-    color: "#1a2634",
-    accent: "#ffc45d",
+    name: "EMBER",
+    color: "#ff693d",
+    accent: "#ffe2cb",
     distance: 0,
     speed: 0,
     resistance: 0.06,
     finishTime: null,
     samples: obsidianSamples,
     totalLength: obsidianSamples[obsidianSamples.length - 1]!.distance,
-    mesh: makeMarble("OBSIDIAN", "#1a2634", "#ffc45d"),
-    light: new THREE.PointLight("#ffbb61", 3.8, 8, 2),
+    mesh: makeMarble("EMBER", "#ff693d", "#ffe2cb"),
+    light: new THREE.PointLight("#ff754d", 5.2, 12, 2),
     travelled: 0
   }
 ];
@@ -781,6 +781,7 @@ for (const runner of runners) {
 let raceState: RaceState = "loading";
 let cameraMode: CameraMode = "duo";
 let cameraTarget = new THREE.Vector3();
+let cameraHeading = new THREE.Vector3(0, 0, 1);
 let raceElapsed = 0;
 let firstFinishAt: number | null = null;
 let winnerName: RunnerName | "" = "";
@@ -825,23 +826,44 @@ function setCameraMode(next: CameraMode): void {
 }
 
 function updateCamera(delta: number): void {
-  const a = runnerPosition(runners[0]!);
-  const b = runnerPosition(runners[1]!);
+  const runnerA = runners[0]!;
+  const runnerB = runners[1]!;
+  const a = runnerPosition(runnerA);
+  const b = runnerPosition(runnerB);
   const midpoint = a.clone().add(b).multiplyScalar(0.5);
-  const target = midpoint.clone().add(new THREE.Vector3(0, 1.1, 0));
+  const target = midpoint.clone().add(new THREE.Vector3(0, 0.9, 0));
 
-  // The camera translates only. Its world-up vector and viewing azimuth never
-  // rotate with the track tangent, so the portrait horizon cannot roll or flip.
-  const frameHeight = cameraMode === "duo" ? 27.5 : 38;
-  const viewOffset = new THREE.Vector3(16, 10, 54);
-  const desiredPosition = target.clone().add(viewOffset);
+  const alpha = 1 - Math.pow(0.00006, Math.max(delta, 0.001));
+  if (cameraMode === "duo") {
+    // Follow from behind the direction of travel so the two parallel lanes
+    // project left/right across the portrait frame instead of overlapping.
+    // Only the horizontal component is used; world-up is never tilted by a loop.
+    const sampleA = sampleAtDistance(runnerA.samples, runnerA.distance);
+    const sampleB = sampleAtDistance(runnerB.samples, runnerB.distance);
+    const nextHeading = sampleA.tangent.clone().add(sampleB.tangent).setY(0);
+    if (nextHeading.lengthSq() > 0.08) {
+      nextHeading.normalize();
+      const blendedHeading = cameraHeading.clone().lerp(nextHeading, alpha);
+      if (blendedHeading.lengthSq() < 0.05) cameraHeading.copy(nextHeading);
+      else cameraHeading.copy(blendedHeading.normalize());
+    }
+    const desiredPosition = target.clone()
+      .addScaledVector(cameraHeading, -27)
+      .add(new THREE.Vector3(0, 9, 0));
+    camera.position.lerp(desiredPosition, alpha);
+    cameraTarget.lerp(target, alpha);
+  } else {
+    const desiredPosition = target.clone().add(new THREE.Vector3(20, 23, 58));
+    camera.position.lerp(desiredPosition, alpha);
+    cameraTarget.lerp(target, alpha);
+  }
 
-  const alpha = 1 - Math.pow(0.00008, Math.max(delta, 0.001));
-  cameraTarget.lerp(target, alpha);
-  camera.position.lerp(desiredPosition, alpha);
+  // The camera's up vector is world-up in every mode. It may yaw through
+  // switchbacks, but it never banks, rolls, or turns upside-down on a loop.
   camera.up.set(0, 1, 0);
   camera.lookAt(cameraTarget);
 
+  const frameHeight = cameraMode === "duo" ? 22 : 36;
   camera.top = frameHeight * 0.5;
   camera.bottom = -frameHeight * 0.5;
   camera.left = -frameHeight * ASPECT * 0.5;
@@ -876,7 +898,13 @@ function resetSimulation(): void {
   const startA = runnerPosition(runners[0]!);
   const startB = runnerPosition(runners[1]!);
   cameraTarget.copy(startA.add(startB).multiplyScalar(0.5));
-  camera.position.copy(cameraTarget).add(new THREE.Vector3(16, 10, 54));
+  const startHeading = sampleAtDistance(runners[0]!.samples, 0).tangent
+    .add(sampleAtDistance(runners[1]!.samples, 0).tangent)
+    .setY(0);
+  if (startHeading.lengthSq() > 0.08) cameraHeading.copy(startHeading.normalize());
+  camera.position.copy(cameraTarget)
+    .addScaledVector(cameraHeading, -27)
+    .add(new THREE.Vector3(0, 9, 0));
   camera.up.set(0, 1, 0);
   camera.lookAt(cameraTarget);
   camera.updateMatrixWorld(true);
