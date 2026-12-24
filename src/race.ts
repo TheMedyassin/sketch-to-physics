@@ -740,15 +740,14 @@ function updateProgress(): number[] {
   return progress;
 }
 
-function cameraSideFor(progress: number, frameIndex: number): THREE.Vector3 {
+function cameraSideFor(_progress: number, frameIndex: number): THREE.Vector3 {
   const side = centreFrames.sides[frameIndex]!.clone();
   side.y = 0;
   if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
   side.normalize();
-  // In the corkscrew the transported side points inward. Put the camera on
-  // the outside of the helix so the near rail does not sit between lens and balls.
-  if (progress > helixStartProgress && progress < helixEndProgress) side.negate();
-  return side;
+  // Keep the camera on one consistent side of the transported frame. This
+  // avoids a left/right camera flip at the entry and exit of the corkscrew.
+  return side.negate();
 }
 
 function updateCamera(progress: number[], delta: number): void {
