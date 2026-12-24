@@ -965,6 +965,8 @@ try {
 
   const stats = initialRace.stats;
   const marbles = initialRace.marbles ?? [];
+  await raceStage.screenshot({ path: "marble-grand-prix-start.png" });
+
   if (stats?.engine !== "fixed-step-track-dynamics"
     || stats?.mode !== "constrained-rolling"
     || stats?.courseLength < 140
@@ -972,7 +974,7 @@ try {
     || stats?.visibleMarbles !== 2
     || stats?.marbleDiameterPx < 40
     || stats?.frameHeight > 30
-    || Math.abs(stats?.cameraRoll ?? 99) > 0.02
+    || (stats?.cameraWorldUpAlignment ?? 0) < 0.999
     || marbles.length !== 2
     || marbles.some((marble) => marble.visible !== true
       || marble.distanceFromExpectedRollingCentre > 0.01
@@ -990,7 +992,6 @@ try {
     throw new Error("The Reel canvas must be exactly 720×1280: " + JSON.stringify(dimensions));
   }
 
-  await raceStage.screenshot({ path: "marble-grand-prix-start.png" });
   await page.locator("#record-race").click();
   if (!(await page.locator("#record-race").getAttribute("class"))?.includes("is-recording")) {
     throw new Error("The Reel recorder did not enter its recording state.");
