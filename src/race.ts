@@ -34,7 +34,7 @@ const MAX_SUBSTEPS = TEST_MODE ? 72 : 12;
 const TEST_TIME_SCALE = 8;
 const MARBLE_RADIUS = 0.44;
 const SAMPLE_COUNT = TEST_MODE ? 1200 : 1800;
-const COLLISION_SEGMENTS = 420;
+const COLLISION_SEGMENTS = 640;
 const LANE_OFFSET = 1.25;
 const TRACK_PROGRESS_BINS = 24;
 
@@ -122,12 +122,31 @@ const rimLight = new THREE.DirectionalLight("#ff7cb4", 1.25);
 rimLight.position.set(-12, 24, -150);
 scene.add(rimLight);
 
-const metal = new THREE.MeshPhysicalMaterial({
-  color: "#354655",
-  metalness: 0.76,
-  roughness: 0.27,
-  clearcoat: 0.72,
-  clearcoatRoughness: 0.2,
+const laneSurfaceMaterials = [
+  new THREE.MeshPhysicalMaterial({
+    color: "#244b5b",
+    metalness: 0.62,
+    roughness: 0.36,
+    clearcoat: 0.42,
+    clearcoatRoughness: 0.28,
+    side: THREE.DoubleSide
+  }),
+  new THREE.MeshPhysicalMaterial({
+    color: "#573248",
+    metalness: 0.62,
+    roughness: 0.36,
+    clearcoat: 0.42,
+    clearcoatRoughness: 0.28,
+    side: THREE.DoubleSide
+  })
+];
+const guardGlassMaterial = new THREE.MeshStandardMaterial({
+  color: "#b9ecf7",
+  metalness: 0.06,
+  roughness: 0.14,
+  transparent: true,
+  opacity: 0.14,
+  depthWrite: false,
   side: THREE.DoubleSide
 });
 const darkSteel = new THREE.MeshStandardMaterial({
@@ -195,8 +214,8 @@ function buildCourseCurve(): THREE.CatmullRomCurve3 {
     vector(0, 10, -73)
   ];
 
-  const helixRadius = 22;
-  const helixCentreZ = -95;
+  const helixRadius = 30;
+  const helixCentreZ = -103;
   const helixStartAngle = Math.PI / 2;
   const helixTurns = 1.5;
   const helixSteps = 180;
@@ -212,11 +231,11 @@ function buildCourseCurve(): THREE.CatmullRomCurve3 {
   }
 
   controls.push(
-    vector(8, 3.5, -119),
-    vector(16, 2, -127),
-    vector(18, 0, -140),
-    vector(10, -2, -151),
-    vector(0, -4, -156)
+    vector(8, 3.5, -135),
+    vector(16, 2, -143),
+    vector(18, 0, -156),
+    vector(10, -2, -167),
+    vector(0, -4, -172)
   );
 
   return new THREE.CatmullRomCurve3(controls, false, "centripetal", 0.24);
@@ -265,7 +284,7 @@ function computeTransportedFrames(
     if (i > 0) {
       const turn = previousTangent.clone().cross(tangent).y;
       const curvature = turn / Math.max(distancePerStep, 0.001);
-      bankAngle = -Math.atan((14 * 14 * curvature) / 9.81) * 0.86;
+      bankAngle = -Math.atan((22 * 22 * curvature) / 9.81) * 0.86;
       bankAngle = THREE.MathUtils.clamp(
         bankAngle,
         THREE.MathUtils.degToRad(-56),
@@ -304,7 +323,7 @@ function findProgressFor(target: THREE.Vector3): number {
 }
 
 const helixStartProgress = findProgressFor(vector(0, 10, -73));
-const helixEndProgress = findProgressFor(vector(0, 4, -117));
+const helixEndProgress = findProgressFor(vector(0, 4, -133));
 const laneSigns = [-1, 1];
 const START_PROGRESS = 0.012;
 const START_SAMPLE_INDEX = Math.max(1, Math.floor(SAMPLE_COUNT * START_PROGRESS));
@@ -324,14 +343,14 @@ type ChannelBuild = { geometry: THREE.BufferGeometry };
 
 const channelProfile: Array<[number, number]> = [
   [-0.92, -0.22],
-  [-0.96, 0.62],
-  [-0.82, 0.88],
-  [-0.68, 0.88],
+  [-0.96, 0.34],
+  [-0.82, 0.52],
+  [-0.68, 0.52],
   [-0.64, 0.08],
   [0.64, 0.08],
-  [0.68, 0.88],
-  [0.82, 0.88],
-  [0.96, 0.62],
+  [0.68, 0.52],
+  [0.82, 0.52],
+  [0.96, 0.34],
   [0.92, -0.22],
   [0.70, -0.32],
   [-0.70, -0.32]
@@ -386,12 +405,58 @@ const laneBuilds = laneSigns.map((sign) => buildChannel(sign));
 laneSamples = laneSigns.map((sign) => buildRollingSamples(sign));
 
 laneBuilds.forEach((build, laneIndex) => {
-  const surface = new THREE.Mesh(build.geometry, metal);
+  const surface = new THREE.Mesh(build.geometry, laneSurfaceMaterials[laneIndex]!);
   surface.name = laneIndex === 0 ? "Open cyan rolling trough" : "Open magenta rolling trough";
   surface.castShadow = false;
   surface.receiveShadow = true;
   trackGroup.add(surface);
+
+  for (const railSign of [-1, 1]) {
+    const guard = new THREE.Mesh(
+      buildGlassGuardPanel(laneSigns[laneIndex]!, railSign),
+      guardGlassMaterial
+    );
+    guard.name = laneIndex === 0 ? "Cyan transparent side guard" : "Magenta transparent side guard";
+    guard.renderOrder = 2;
+    trackGroup.add(guard);
+  }
 });
+
+function buildGlassGuardPanel(laneSign: number, railSign: number): THREE.BufferGeometry {
+  const segments = 1350;
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const panelSideOffset = railSign * 0.82;
+  const panelBottom = 0.47;
+  const panelTop = 1.44;
+
+  for (let i = 0; i <= segments; i += 1) {
+    const t = i / segments;
+    const frameIndex = Math.round(t * SAMPLE_COUNT);
+    const point = centreCurve.getPointAt(t)
+      .addScaledVector(centreFrames.sides[frameIndex]!, laneSign * LANE_OFFSET)
+      .addScaledVector(centreFrames.sides[frameIndex]!, panelSideOffset);
+    const up = centreFrames.ups[frameIndex]!;
+    const lower = point.clone().addScaledVector(up, panelBottom);
+    const upper = point.clone().addScaledVector(up, panelTop);
+    positions.push(lower.x, lower.y, lower.z, upper.x, upper.y, upper.z);
+  }
+
+  for (let i = 0; i < segments; i += 1) {
+    const a = i * 2;
+    const b = a + 1;
+    const c = a + 2;
+    const d = a + 3;
+    indices.push(a, c, b, b, c, d);
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
 
 function makeRailCurve(laneSign: number, railSign: number): THREE.CatmullRomCurve3 {
   const points: THREE.Vector3[] = [];
@@ -400,8 +465,8 @@ function makeRailCurve(laneSign: number, railSign: number): THREE.CatmullRomCurv
     const frameIndex = Math.round(t * SAMPLE_COUNT);
     const point = centreCurve.getPointAt(t)
       .addScaledVector(centreFrames.sides[frameIndex]!, laneSign * LANE_OFFSET)
-      .addScaledVector(centreFrames.ups[frameIndex]!, 0.72)
-      .addScaledVector(centreFrames.sides[frameIndex]!, railSign * 0.84);
+      .addScaledVector(centreFrames.ups[frameIndex]!, 1.44)
+      .addScaledVector(centreFrames.sides[frameIndex]!, railSign * 0.82);
     points.push(point);
   }
   return new THREE.CatmullRomCurve3(points, false, "centripetal", 0.3);
@@ -505,14 +570,6 @@ for (const progress of [0.07, 0.16, 0.26, 0.38, 0.51, 0.65, 0.78, 0.90]) {
   scene.add(collar);
 }
 
-const startHalo = new THREE.Mesh(
-  new THREE.TorusGeometry(4.0, 0.045, 10, 100),
-  cyanAccent
-);
-startHalo.position.copy(startPoint).add(vector(0, 2.2, 0));
-startHalo.rotation.x = Math.PI / 2;
-scene.add(startHalo);
-
 const finishGlow = new THREE.PointLight("#ffd28a", 42, 26, 2);
 finishGlow.position.copy(finishPoint).add(vector(0, 5, 0));
 scene.add(finishGlow);
@@ -607,9 +664,9 @@ async function createPhysics(): Promise<void> {
   const floorHalfWidth = 0.66;
   const floorHalfThickness = 0.08;
   const railHalfWidth = 0.14;
-  const railHalfHeight = 0.40;
+  const railHalfHeight = 0.78;
   const railOffset = 0.82;
-  const overlap = 0.11;
+  const overlap = 0.025;
 
   for (let laneIndex = 0; laneIndex < laneSigns.length; laneIndex += 1) {
     const laneSign = laneSigns[laneIndex]!;
