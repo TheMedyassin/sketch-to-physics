@@ -993,6 +993,7 @@ try {
       || point.x < 0.08 || point.x > 0.92
       || point.y < 0.08 || point.y > 0.92
       || point.depth < -1 || point.depth > 1
+      || point.visible !== true
     )) {
     throw new Error(`The rebuilt course or marble start/contact diagnostics are invalid: ${JSON.stringify(raceDiagnostics)}`);
   }
@@ -1007,6 +1008,16 @@ try {
   if (!(await page.locator("#record-race").getAttribute("class"))?.includes("is-recording")) {
     throw new Error("The Reel recorder did not enter its recording state.");
   }
+
+  // Sample the actual projected sightlines throughout the race, not just once.
+  await page.evaluate(() => {
+    const target = window;
+    target.__CAMERA_VISIBILITY_SAMPLES__ = [];
+    target.__CAMERA_VISIBILITY_TIMER__ = window.setInterval(() => {
+      const points = target.__MARBLE_RACE_TEST__?.getStats?.()?.cameraVisibility ?? [];
+      if (points.length === 2) target.__CAMERA_VISIBILITY_SAMPLES__.push(points);
+    }, 300);
+  });
 
   await page.waitForFunction(
     () => document.querySelector("#race-stage")?.dataset.raceState === "racing"
@@ -1024,6 +1035,7 @@ try {
     || point.x < 0.06 || point.x > 0.94
     || point.y < 0.06 || point.y > 0.94
     || point.depth < -1 || point.depth > 1
+    || point.visible !== true
   )) {
     throw new Error(`Both marbles must remain inside the 9:16 camera frame during the race: ${JSON.stringify(midRaceVisibility)}`);
   }
@@ -1053,6 +1065,27 @@ try {
     await saveRaceCanvas("marble-grand-prix-failed.png").catch(() => undefined);
     throw new Error(`Physical marble race did not reach the finish. Diagnostics: ${JSON.stringify(failedRaceDiagnostics)}. Original error: ${String(error)}`);
   }
+  const cameraAudit = await page.evaluate(() => {
+    const target = window;
+    window.clearInterval(target.__CAMERA_VISIBILITY_TIMER__);
+    const samples = target.__CAMERA_VISIBILITY_SAMPLES__ ?? [];
+    return {
+      sampleCount: samples.length,
+      blockedFrames: samples.flatMap((frame, frameIndex) =>
+        frame.map((point, marbleIndex) => ({
+          frameIndex, marbleIndex, ...point
+        })).filter((point) => point.visible !== true
+          || point.x < 0.04 || point.x > 0.96
+          || point.y < 0.04 || point.y > 0.96
+          || point.depth < -1 || point.depth > 1)
+      ).slice(0, 20)
+    };
+  });
+  console.log(`[smoke] Full-race camera visibility audit: ${JSON.stringify(cameraAudit)}`);
+  if (cameraAudit.sampleCount < 8 || cameraAudit.blockedFrames.length > 0) {
+    throw new Error(`The portrait camera must keep both marbles unobstructed throughout the race: ${JSON.stringify(cameraAudit)}`);
+  }
+
   const raceWinner = await page.locator("#race-winner").textContent();
   if (raceWinner !== "CYAN" && raceWinner !== "CORAL") {
     throw new Error(`The physical race did not reveal a valid winner: ${raceWinner}`);
