@@ -947,7 +947,7 @@ try {
   try {
     await page.waitForFunction(
       () => document.querySelector("#race-stage canvas") !== null
-        && document.querySelector("#race-stage")?.dataset.trackQuality === "open-track-visibility-v4"
+        && document.querySelector("#race-stage")?.dataset.trackQuality === "parallel-vertical-double-loop-v5"
         && document.querySelector("#race-stage")?.dataset.physicsEngine === "rapier3d"
         && document.querySelector("#race-stage")?.dataset.raceState === "countdown",
       null,

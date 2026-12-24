@@ -104,8 +104,10 @@ scene.fog = new THREE.FogExp2("#07111c", 0.00165);
 scene.environmentIntensity = 0.72;
 
 const camera = new THREE.PerspectiveCamera(44, WIDTH / HEIGHT, 0.1, 600);
-camera.position.set(10, 37, 45);
-camera.lookAt(0, 28, 20);
+camera.position.set(0, 48, 52);
+camera.up.set(1, 0, 0);
+camera.lookAt(0, 14, 0);
+const raceCameraUp = vector(1, 0, 0);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -202,43 +204,47 @@ function smoothStep01(value: number): number {
  * strong multi-level stunt to reveal.
  */
 function buildCourseCurve(): THREE.CatmullRomCurve3 {
-  const controls = [
-    vector(0, 34, 25),
-    vector(0, 29, 14),
-    vector(3, 24, 2),
-    vector(12, 21, -13),
-    vector(21, 18, -30),
-    vector(22, 16, -46),
-    vector(14, 14, -58),
-    vector(8, 12, -69),
-    vector(0, 10, -73)
+  const controls: THREE.Vector3[] = [
+    vector(72, 32, 0),
+    vector(66, 28, 0),
+    vector(60, 22, 0),
+    vector(54, 15, 0),
+    vector(50, 11.7, 0),
+    vector(46, 10.2, 0),
+    vector(42, 10, 0)
   ];
 
-  const helixRadius = 30;
-  const helixCentreZ = -103;
-  const helixStartAngle = Math.PI / 2;
-  const helixTurns = 1.5;
-  const helixSteps = 180;
-
-  for (let i = 1; i <= helixSteps; i += 1) {
-    const t = i / helixSteps;
-    const angle = helixStartAngle + Math.PI * 2 * helixTurns * t;
-    controls.push(vector(
-      helixRadius * Math.cos(angle),
-      THREE.MathUtils.lerp(10, 4, t),
-      helixCentreZ + helixRadius * Math.sin(angle)
-    ));
+  function appendVerticalLoop(centerX: number, centerY: number, radius: number, steps: number): void {
+    // At theta=0 the path is at the bottom and travels toward -X.
+    for (let i = 1; i <= steps; i += 1) {
+      const angle = (Math.PI * 2 * i) / steps;
+      controls.push(vector(
+        centerX - radius * Math.sin(angle),
+        centerY - radius * Math.cos(angle),
+        0
+      ));
+    }
   }
 
+  appendVerticalLoop(42, 18, 8, 120);
   controls.push(
-    vector(8, 3.5, -135),
-    vector(16, 2, -143),
-    vector(18, 0, -156),
-    vector(10, -2, -167),
-    vector(0, -4, -172)
+    vector(36, 9.2, 0),
+    vector(30, 8.2, 0),
+    vector(22, 7.6, 0),
+    vector(14, 7.2, 0),
+    vector(6, 6.5, 0)
   );
 
-  return new THREE.CatmullRomCurve3(controls, false, "centripetal", 0.24);
+  appendVerticalLoop(6, 12, 5.5, 120);
+  controls.push(
+    vector(0, 5.8, 0),
+    vector(-12, 4, 0),
+    vector(-28, 1.5, 0),
+    vector(-48, -1.7, 0),
+    vector(-68, -4.2, 0)
+  );
+
+  return new THREE.CatmullRomCurve3(controls, false, "centripetal", 0.12);
 }
 
 const centreCurve = buildCourseCurve();
@@ -250,63 +256,26 @@ type TransportedFrames = {
   ups: THREE.Vector3[];
 };
 
-function computeTransportedFrames(
-  curve: THREE.CatmullRomCurve3,
-  segments: number
-): TransportedFrames {
+function computeParallelFrames(curve: THREE.CatmullRomCurve3, segments: number): TransportedFrames {
   const tangents: THREE.Vector3[] = [];
   const sides: THREE.Vector3[] = [];
   const ups: THREE.Vector3[] = [];
-  let previousTangent = curve.getTangentAt(0).normalize();
-  let side = new THREE.Vector3().crossVectors(previousTangent, worldUp);
+  const fixedLaneAxis = vector(0, 0, -1);
 
-  if (side.lengthSq() < 1e-8) side.set(1, 0, 0);
-  side.normalize();
-
-  const distancePerStep = curve.getLength() / segments;
   for (let i = 0; i <= segments; i += 1) {
-    const t = i / segments;
-    const tangent = curve.getTangentAt(t).normalize();
-
-    if (i > 0) {
-      const transport = new THREE.Quaternion().setFromUnitVectors(previousTangent, tangent);
-      side.applyQuaternion(transport);
-      side.addScaledVector(tangent, -side.dot(tangent));
-      if (side.lengthSq() < 1e-8) side.crossVectors(tangent, worldUp);
-      side.normalize();
-    }
-
+    const tangent = curve.getTangentAt(i / segments).normalize();
+    const side = fixedLaneAxis.clone();
+    // The lanes stay on two fixed parallel planes; up always points inward.
     const up = side.clone().cross(tangent).normalize();
-
-    // Bank each horizontal turn toward its centre. A speed estimate is used
-    // only to shape the fixed track; the marbles remain fully dynamic bodies.
-    let bankAngle = 0;
-    if (i > 0) {
-      const turn = previousTangent.clone().cross(tangent).y;
-      const curvature = turn / Math.max(distancePerStep, 0.001);
-      bankAngle = -Math.atan((22 * 22 * curvature) / 9.81) * 0.86;
-      bankAngle = THREE.MathUtils.clamp(
-        bankAngle,
-        THREE.MathUtils.degToRad(-56),
-        THREE.MathUtils.degToRad(56)
-      );
-    }
-
-    const cosine = Math.cos(bankAngle);
-    const sine = Math.sin(bankAngle);
-    const bankedSide = side.clone().multiplyScalar(cosine).addScaledVector(up, -sine);
-    const bankedUp = up.clone().multiplyScalar(cosine).addScaledVector(side, sine);
-
-    tangents.push(tangent.clone());
-    sides.push(bankedSide.normalize());
-    ups.push(bankedUp.normalize());
-    previousTangent.copy(tangent);
+    tangents.push(tangent);
+    sides.push(side);
+    ups.push(up);
   }
 
   return { tangents, sides, ups };
 }
 
-const centreFrames = computeTransportedFrames(centreCurve, SAMPLE_COUNT);
+const centreFrames = computeParallelFrames(centreCurve, SAMPLE_COUNT);
 
 function findProgressFor(target: THREE.Vector3): number {
   let bestIndex = 0;
@@ -322,8 +291,8 @@ function findProgressFor(target: THREE.Vector3): number {
   return bestIndex / SAMPLE_COUNT;
 }
 
-const helixStartProgress = findProgressFor(vector(0, 10, -73));
-const helixEndProgress = findProgressFor(vector(0, 4, -133));
+const firstLoopStartProgress = findProgressFor(vector(42, 10, 0));
+const secondLoopStartProgress = findProgressFor(vector(6, 6.5, 0));
 const laneSigns = [-1, 1];
 const START_PROGRESS = 0.012;
 const START_SAMPLE_INDEX = Math.max(1, Math.floor(SAMPLE_COUNT * START_PROGRESS));
@@ -398,7 +367,7 @@ function buildChannel(sign: number): ChannelBuild {
 }
 
 const trackGroup = new THREE.Group();
-trackGroup.name = "MGP · open twin-lane corkscrew raceway";
+trackGroup.name = "MGP · fixed-parallel twin-lane vertical double loop";
 scene.add(trackGroup);
 
 const laneBuilds = laneSigns.map((sign) => buildChannel(sign));
@@ -489,14 +458,14 @@ laneSigns.forEach((laneSign, laneIndex) => {
 const startPoint = centreCurve.getPointAt(START_PROGRESS);
 const finishPoint = centreCurve.getPointAt(0.995);
 
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), floorMaterial);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(220, 80), floorMaterial);
 floor.rotation.x = -Math.PI / 2;
-floor.position.set(0, -10.5, -62);
+floor.position.set(0, -10.5, 0);
 floor.receiveShadow = true;
 scene.add(floor);
 
-const floorGrid = new THREE.GridHelper(240, 60, "#315069", "#192b3b");
-floorGrid.position.set(0, -10.45, -62);
+const floorGrid = new THREE.GridHelper(220, 55, "#315069", "#192b3b");
+floorGrid.position.set(0, -10.45, 0);
 const gridMaterials = Array.isArray(floorGrid.material) ? floorGrid.material : [floorGrid.material];
 gridMaterials.forEach((material) => {
   material.transparent = true;
@@ -664,9 +633,9 @@ async function createPhysics(): Promise<void> {
   const floorHalfWidth = 0.66;
   const floorHalfThickness = 0.08;
   const railHalfWidth = 0.14;
-  const railHalfHeight = 0.78;
+  const railHalfHeight = 0.72;
   const railOffset = 0.82;
-  const overlap = 0.025;
+  const overlap = 0.035;
 
   for (let laneIndex = 0; laneIndex < laneSigns.length; laneIndex += 1) {
     const laneSign = laneSigns[laneIndex]!;
@@ -797,51 +766,22 @@ function updateProgress(): number[] {
   return progress;
 }
 
-function cameraSideFor(_progress: number, frameIndex: number): THREE.Vector3 {
-  const side = centreFrames.sides[frameIndex]!.clone();
-  side.y = 0;
-  if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
-  side.normalize();
-  // Keep the camera on one consistent side of the transported frame. This
-  // avoids a left/right camera flip at the entry and exit of the corkscrew.
-  return side.negate();
-}
-
 function updateCamera(progress: number[], delta: number): void {
   if (marbleMeshes.length !== 2) return;
   const a = marbleMeshes[0]!.position;
   const b = marbleMeshes[1]!.position;
   const midpoint = a.clone().add(b).multiplyScalar(0.5);
-
-  if (!raceRunning && !raceFinished) {
-    const tangent = centreFrames.tangents[START_SAMPLE_INDEX]!;
-    const side = cameraSideFor(START_PROGRESS, START_SAMPLE_INDEX);
-    const desired = midpoint.clone()
-      .addScaledVector(side, 14)
-      .add(vector(0, 8, 0))
-      .addScaledVector(tangent, -17);
-    camera.position.lerp(desired, 1 - Math.exp(-delta * 7));
-    camera.up.copy(worldUp);
-    camera.lookAt(midpoint.clone().addScaledVector(tangent, 2));
-    return;
-  }
-
   const averageProgress = (progress[0]! + progress[1]!) * 0.5;
   const frameIndex = Math.round(THREE.MathUtils.clamp(averageProgress, 0, 1) * SAMPLE_COUNT);
-  const tangent = centreFrames.tangents[frameIndex]!.clone();
-  const side = cameraSideFor(averageProgress, frameIndex);
-  const separation = a.distanceTo(b);
-  const distance = THREE.MathUtils.clamp(18 + separation * 0.45, 18, 32);
-  const desiredPosition = midpoint.clone()
-    .addScaledVector(side, distance * 0.62)
-    .add(vector(0, distance * 0.42, 0))
-    .addScaledVector(tangent, -distance * 0.72);
-  const desiredTarget = midpoint.clone()
-    .addScaledVector(tangent, 2.6)
-    .add(vector(0, 0.48, 0));
+  const tangent = centreFrames.tangents[frameIndex]!;
+  const desiredPosition = midpoint.clone().add(vector(0, 26, 44));
+  const desiredTarget = midpoint.clone().addScaledVector(tangent, 2.8);
 
-  camera.position.lerp(desiredPosition, 1 - Math.exp(-delta * 5.2));
-  camera.up.copy(worldUp);
+  // Course progression runs vertically in the 9:16 frame. The oblique Y/Z
+  // view separates the two fixed parallel lanes while retaining both racers.
+  const response = raceRunning || raceFinished ? 5.6 : 7.0;
+  camera.position.lerp(desiredPosition, 1 - Math.exp(-delta * response));
+  camera.up.copy(raceCameraUp);
   camera.lookAt(desiredTarget);
 }
 
@@ -912,10 +852,11 @@ function updateRace(now: number, delta: number): void {
   const averageProgress = (progress[0]! + progress[1]!) * 0.5;
   progressFill.style.width = (averageProgress * 100).toFixed(1) + "%";
 
-  if (averageProgress < 0.17) phaseLabel.textContent = "THE LAUNCH";
-  else if (averageProgress < helixStartProgress) phaseLabel.textContent = "THE SWITCHBACK";
-  else if (averageProgress < helixEndProgress) phaseLabel.textContent = "THE CORKSCREW";
-  else if (averageProgress < 0.94) phaseLabel.textContent = "THE FINAL SWEEP";
+  if (averageProgress < firstLoopStartProgress * 0.72) phaseLabel.textContent = "THE DESCENT";
+  else if (averageProgress < firstLoopStartProgress) phaseLabel.textContent = "LOOP APPROACH";
+  else if (averageProgress < secondLoopStartProgress) phaseLabel.textContent = "VERTICAL LOOP I";
+  else if (averageProgress < 0.84) phaseLabel.textContent = "VERTICAL LOOP II";
+  else if (averageProgress < 0.96) phaseLabel.textContent = "THE FINAL DROP";
   else phaseLabel.textContent = "PHOTO FINISH";
 
   if (firstFinishAt !== null && !raceFinished
@@ -1151,7 +1092,7 @@ function getTestDiagnostics(): RaceDiagnostics {
 }
 
 async function boot(): Promise<void> {
-  stage.dataset.trackQuality = "open-track-visibility-v4";
+  stage.dataset.trackQuality = "parallel-vertical-double-loop-v5";
   stage.dataset.physicsEngine = "rapier3d";
   stage.dataset.raceMode = "rigid-body";
   stage.dataset.courseLength = courseLength.toFixed(1);
