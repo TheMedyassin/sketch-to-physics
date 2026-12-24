@@ -513,22 +513,6 @@ function addGate(progress: number, label: string, accent: THREE.Material): void 
 addGate(0.018, "START", cyanAccent);
 addGate(0.985, "FINISH", coralAccent);
 
-const helixCore = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.32, 0.48, 18, 24),
-  darkSteel
-);
-helixCore.position.set(4.8, 5.4, -19);
-helixCore.castShadow = true;
-scene.add(helixCore);
-
-const lowerHelixCore = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.28, 0.4, 12, 20),
-  darkSteel
-);
-lowerHelixCore.position.set(4.1, -6.8, -68);
-lowerHelixCore.castShadow = true;
-scene.add(lowerHelixCore);
-
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 160), floorMaterial);
 ground.rotation.x = -Math.PI / 2;
 ground.position.set(0, -15.6, -36);
