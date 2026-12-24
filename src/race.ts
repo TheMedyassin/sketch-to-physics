@@ -138,7 +138,7 @@ warmRim.position.set(-18, 6, -78);
 scene.add(warmRim);
 
 const stageGlow = new THREE.PointLight("#278cff", 28, 46, 2);
-stageGlow.position.set(-10, 12, -30);
+stageGlow.position.set(14, 12, -36);
 scene.add(stageGlow);
 
 const trackMaterial = new THREE.MeshPhysicalMaterial({
@@ -238,7 +238,7 @@ function appendSpline(target: THREE.Vector3[], coordinates: number[][], steps: n
 function buildCoursePoints(): THREE.Vector3[] {
   const points: THREE.Vector3[] = [];
 
-  // Accelerating open launch descent.
+  // Fast open launch, with a continuous downhill grade.
   appendLine(points, vector(0, 26, 18), vector(0, 16, 4), 100);
   appendBezier(
     points,
@@ -249,49 +249,52 @@ function buildCoursePoints(): THREE.Vector3[] {
     110
   );
 
-  // Move the loop into a separate lateral bay. The long sweeping connector
-  // prevents the loop's return leg from crossing the launch lane in 3D space.
+  // Sweep into a distant loop bay. At the Z coordinates where the loop's
+  // return arc passes the approach, the connector is still many units away
+  // in X; it only reaches the loop's entrance at the bottom tangent.
   appendBezier(
     points,
     vector(0, 9, -8),
-    vector(0.5, 8.6, -15),
-    vector(7.2, 6.5, -24),
-    vector(8, 6.5, -28),
-    220
+    vector(1, 8.6, -18),
+    vector(15, 6.5, -31),
+    vector(16, 6.5, -38),
+    280
   );
 
-  // Smooth varying-radius teardrop loop: broad bottom, tighter crown.
-  const loopBaseX = 8;
+  // Sculpted teardrop loop with a four-unit lateral drift. The exit half
+  // moves into its own lane, so it cannot collide with the incoming approach.
+  const loopBaseX = 16;
   const loopBaseY = 6.5;
-  const loopBaseZ = -28;
+  const loopBaseZ = -38;
   const loopHeight = 10.2;
   const loopBottomRadius = 6.2;
   const loopTopRadius = 3.7;
-  appendParametric(points, 460, (t) => {
+  appendParametric(points, 520, (t) => {
     const angle = Math.PI * 2 * t;
     const crownBlend = 0.5 - 0.5 * Math.cos(angle);
     const radius = THREE.MathUtils.lerp(loopBottomRadius, loopTopRadius, crownBlend);
+    const lateralDrift = 4 * t * t * (3 - 2 * t);
     return vector(
-      loopBaseX,
+      loopBaseX + lateralDrift,
       loopBaseY + loopHeight * crownBlend,
       loopBaseZ - radius * Math.sin(angle)
     );
   });
 
-  // A broad exit connector returns from the isolated loop bay to the helix.
+  // Leave on the drifted exit lane and descend into the first helix.
   appendBezier(
     points,
-    vector(8, 6.5, -28),
-    vector(8, 6.5, -32),
-    vector(0, 5.7, -36),
-    vector(0, 5, -38),
-    150
+    vector(20, 6.5, -38),
+    vector(20, 6.5, -42),
+    vector(20, 5.7, -47),
+    vector(20, 5, -50),
+    160
   );
 
-  const helixCentreX = 4.8;
-  const helixCentreZ = -38;
+  const helixCentreX = 24.8;
+  const helixCentreZ = -50;
   const helixRadius = 4.8;
-  appendParametric(points, 440, (t) => {
+  appendParametric(points, 460, (t) => {
     const angle = Math.PI + Math.PI * 4 * t;
     return vector(
       helixCentreX + helixRadius * Math.cos(angle),
@@ -300,27 +303,27 @@ function buildCoursePoints(): THREE.Vector3[] {
     );
   });
 
-  // Fast S-switchbacks with widening lateral changes and a gradual descent.
+  // Two long S-switchbacks, shifted downstream and away from the loop bay.
   appendSpline(points, [
-    [0, -1, -38],
-    [3.5, -1.8, -43],
-    [7, -2.6, -48],
-    [7.4, -3.3, -53],
-    [4.5, -4.0, -58],
-    [-1.5, -4.8, -63],
-    [-6.8, -5.5, -68],
-    [-7.2, -6.2, -73],
-    [-3.8, -6.9, -78],
-    [0, -7.6, -81]
-  ], 300);
+    [20, -1, -50],
+    [23.5, -1.8, -55],
+    [27, -2.6, -60],
+    [27.4, -3.3, -65],
+    [24.5, -4.0, -70],
+    [18.5, -4.8, -75],
+    [13.2, -5.5, -80],
+    [12.8, -6.2, -85],
+    [16.2, -6.9, -90],
+    [20, -7.6, -93]
+  ], 320);
 
-  appendLine(points, vector(0, -7.6, -81), vector(0, -7.6, -87), 55);
+  appendLine(points, vector(20, -7.6, -93), vector(20, -7.6, -99), 60);
 
   // Lower descending double helix.
-  const lowerCentreX = 4.1;
-  const lowerCentreZ = -87;
+  const lowerCentreX = 24.1;
+  const lowerCentreZ = -99;
   const lowerRadius = 4.1;
-  appendParametric(points, 340, (t) => {
+  appendParametric(points, 360, (t) => {
     const angle = Math.PI + Math.PI * 4 * t;
     return vector(
       lowerCentreX + lowerRadius * Math.cos(angle),
@@ -331,17 +334,17 @@ function buildCoursePoints(): THREE.Vector3[] {
 
   appendBezier(
     points,
-    vector(0, -12.6, -87),
-    vector(0, -13.4, -91),
-    vector(2.2, -15.3, -95),
-    vector(4.1, -16.1, -99),
-    110
+    vector(20, -12.6, -99),
+    vector(20, -13.4, -103),
+    vector(22.2, -15.3, -107),
+    vector(24.1, -16.1, -111),
+    120
   );
 
-  // Tightening 360-degree spiral finish, followed by a tangent outlet.
-  const finishCentreX = 4.1;
-  const finishCentreZ = -102.2;
-  appendParametric(points, 200, (t) => {
+  // Tightening spiral finale and a clean tangent outlet.
+  const finishCentreX = 24.1;
+  const finishCentreZ = -114.2;
+  appendParametric(points, 220, (t) => {
     const angle = Math.PI / 2 + Math.PI * 2 * t;
     const radius = THREE.MathUtils.lerp(3.2, 0.72, t);
     return vector(
@@ -354,8 +357,8 @@ function buildCoursePoints(): THREE.Vector3[] {
   appendLine(
     points,
     vector(finishCentreX, -17.2, finishCentreZ + 0.72),
-    vector(0, -17.3, finishCentreZ + 0.72),
-    52
+    vector(20, -17.3, finishCentreZ + 0.72),
+    56
   );
   return points;
 }
@@ -551,9 +554,9 @@ function addGate(progress: number, label: string, accent: THREE.Material): void 
 addGate(0.018, "START", cyanAccent);
 addGate(0.985, "FINISH", coralAccent);
 
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 160), floorMaterial);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 220), floorMaterial);
 ground.rotation.x = -Math.PI / 2;
-ground.position.set(0, -20.2, -36);
+ground.position.set(0, -20.2, -50);
 ground.receiveShadow = true;
 scene.add(ground);
 
