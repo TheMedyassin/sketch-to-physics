@@ -33,8 +33,8 @@ const ROLLING_FACTOR = 5 / 7;
 const MARBLE_RADIUS = 0.82;
 const TRACK_HALF_WIDTH = 1.6;
 const LANE_GAP = 1.5;
-const CAMERA_UP = new THREE.Vector3(0, 0.637, 0.771).normalize();
-const LANE_AXIS = new THREE.Vector3(0, 0.771, -0.637).normalize();
+const CAMERA_UP = new THREE.Vector3(0, 1, 0);
+const LANE_AXIS = new THREE.Vector3(1, 0, 0);
 const PATH_SAMPLE_SPACING = TEST_MODE ? 0.16 : 0.085;
 const DRAG_BASE = 0.014;
 const AIR_DRAG = 0.0009;
@@ -385,13 +385,15 @@ function computeTrackFrames(points: THREE.Vector3[]): TrackSample[] {
 }
 
 function buildLaneSamples(centreline: THREE.Vector3[], laneSign: number): TrackSample[] {
-  const base = resamplePolyline(centreline, PATH_SAMPLE_SPACING);
-  const lanePoints = base.map((point, index) => {
+  // Transport each lane along the centreline's local side frame. This keeps
+  // both lanes parallel around the vertical loop, helix and switchbacks,
+  // rather than shifting them in the direction of travel.
+  const base = computeTrackFrames(resamplePolyline(centreline, PATH_SAMPLE_SPACING));
+  const lanePoints = base.map((sample, index) => {
     const progress = index / Math.max(1, base.length - 1);
     const offsetFade = 1 - smoothstep(0.78, 1, progress);
-    const lanePoint = point.clone();
-    lanePoint.addScaledVector(LANE_AXIS, laneSign * LANE_GAP * offsetFade);
-    return lanePoint;
+    return sample.position.clone()
+      .addScaledVector(sample.side, laneSign * LANE_GAP * offsetFade);
   });
   return computeTrackFrames(resamplePolyline(lanePoints, PATH_SAMPLE_SPACING));
 }
@@ -608,14 +610,14 @@ function makeLoopAndStructure(): void {
   courseGroup.add(cylinderBetween(towerLeft, towerTopLeft, 0.16, supportMaterial));
   courseGroup.add(cylinderBetween(towerRight, towerTopRight, 0.16, supportMaterial));
   courseGroup.add(cylinderBetween(towerTopLeft, towerTopRight, 0.12, railMaterial));
-  courseGroup.add(cylinderBetween(new THREE.Vector3(-8.2, 18, 8.5), new THREE.Vector3(8.2, 34, 8.5), 0.075, supportMaterial));
-  courseGroup.add(cylinderBetween(new THREE.Vector3(8.2, 18, 8.5), new THREE.Vector3(-8.2, 34, 8.5), 0.075, supportMaterial));
-
+  // Keep the frame clean: the former diagonal cross-braces cut across both
+  // lanes in the camera view. Vertical towers and a single overhead portal
+  // support the launch instead.
   const loopPillarA = new THREE.Vector3(-7.4, -1.7, -6);
   const loopPillarB = new THREE.Vector3(7.4, -1.7, -6);
-  courseGroup.add(cylinderBetween(loopPillarA, new THREE.Vector3(-7.4, 15, -6), 0.13, supportMaterial));
-  courseGroup.add(cylinderBetween(loopPillarB, new THREE.Vector3(7.4, 15, -6), 0.13, supportMaterial));
-  courseGroup.add(cylinderBetween(new THREE.Vector3(-7.4, 15, -6), new THREE.Vector3(7.4, 15, -6), 0.1, railMaterial));
+  courseGroup.add(cylinderBetween(loopPillarA, new THREE.Vector3(-7.4, 21.4, -6), 0.13, supportMaterial));
+  courseGroup.add(cylinderBetween(loopPillarB, new THREE.Vector3(7.4, 21.4, -6), 0.13, supportMaterial));
+  courseGroup.add(cylinderBetween(new THREE.Vector3(-7.4, 21.4, -6), new THREE.Vector3(7.4, 21.4, -6), 0.1, railMaterial));
 
   const helixCore = new THREE.Mesh(
     new THREE.CylinderGeometry(0.34, 0.5, 13, 24),
@@ -811,10 +813,10 @@ function fitWideCamera(): void {
   camera.up.copy(CAMERA_UP);
   // Elevated three-quarter angle reveals the U-channel floor and keeps the
   // two lanes separated in the portrait frame instead of looking edge-on.
-  camera.position.copy(target).add(new THREE.Vector3(75, 70, 0));
+  camera.position.copy(target).add(new THREE.Vector3(30, 50, 65));
   camera.lookAt(target);
   const aspect = WIDTH / HEIGHT;
-  const frameHeight = 76;
+  const frameHeight = 84;
   camera.top = frameHeight * 0.5;
   camera.bottom = -frameHeight * 0.5;
   camera.left = -frameHeight * aspect * 0.5;
@@ -845,7 +847,7 @@ function updateCamera(delta: number): void {
     const targetHeight = THREE.MathUtils.clamp(25 + separation * 0.72, 25, 48);
     const fullHeight = camera.top - camera.bottom;
     camera.zoom = THREE.MathUtils.clamp(fullHeight / targetHeight, 0.85, 1.85);
-    const desired = midpoint.clone().add(new THREE.Vector3(50, 46, 0));
+    const desired = midpoint.clone().add(new THREE.Vector3(30, 50, 65));
     camera.up.copy(CAMERA_UP);
     camera.position.lerp(desired, 1 - Math.pow(0.0002, Math.max(delta, 0.001)));
     camera.lookAt(midpoint);
