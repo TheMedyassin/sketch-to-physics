@@ -33,6 +33,8 @@ const ROLLING_FACTOR = 5 / 7;
 const MARBLE_RADIUS = 0.58;
 const TRACK_HALF_WIDTH = 0.98;
 const LANE_GAP = 1.34;
+const CAMERA_UP = new THREE.Vector3(0, 0.637, 0.771).normalize();
+const LANE_AXIS = new THREE.Vector3(0, 0.771, -0.637).normalize();
 const PATH_SAMPLE_SPACING = 0.085;
 const DRAG_BASE = 0.014;
 const AIR_DRAG = 0.0009;
@@ -383,7 +385,7 @@ function buildLaneSamples(centreline: THREE.Vector3[], laneSign: number): TrackS
     const progress = index / Math.max(1, base.length - 1);
     const offsetFade = 1 - smoothstep(0.78, 1, progress);
     const lanePoint = point.clone();
-    lanePoint.x += laneSign * LANE_GAP * offsetFade;
+    lanePoint.addScaledVector(LANE_AXIS, laneSign * LANE_GAP * offsetFade);
     return lanePoint;
   });
   return computeTrackFrames(resamplePolyline(lanePoints, PATH_SAMPLE_SPACING));
@@ -577,7 +579,7 @@ function makeLoopAndStructure(): void {
       darkSteelMaterial
     );
     ring.rotation.y = Math.PI * 0.5;
-    ring.position.set(offset, loopCentre.y, loopCentre.z);
+    ring.position.copy(loopCentre).addScaledVector(LANE_AXIS, offset);
     ring.castShadow = !TEST_MODE;
     courseGroup.add(ring);
     const accentRing = new THREE.Mesh(
@@ -585,7 +587,7 @@ function makeLoopAndStructure(): void {
       offset < 0 ? blueAccentMaterial : inkAccentMaterial
     );
     accentRing.rotation.y = Math.PI * 0.5;
-    accentRing.position.set(offset, loopCentre.y, loopCentre.z);
+    accentRing.position.copy(loopCentre).addScaledVector(LANE_AXIS, offset);
     courseGroup.add(accentRing);
   }
 
@@ -796,7 +798,11 @@ function fitWideCamera(): void {
   bounds.expandByVector(new THREE.Vector3(1.0, 1.4, 1.0));
   const target = bounds.getCenter(new THREE.Vector3());
   target.y += 0.3;
-  camera.position.set(target.x + 24, target.y + 13, target.z + 66);
+  // Looking along the track's depth axis while rolling the camera up-vector
+  // onto the course progression makes the long course read vertically in 9:16.
+  // The two lanes sit on opposite sides of the screen instead of overlapping.
+  camera.up.copy(CAMERA_UP);
+  camera.position.copy(target).add(new THREE.Vector3(88, 0, 0));
   camera.lookAt(target);
   camera.updateMatrixWorld(true);
 
@@ -854,7 +860,8 @@ function updateCamera(delta: number): void {
     const targetHeight = THREE.MathUtils.clamp(25 + separation * 0.72, 25, 48);
     const fullHeight = camera.top - camera.bottom;
     camera.zoom = THREE.MathUtils.clamp(fullHeight / targetHeight, 0.85, 1.85);
-    const desired = midpoint.clone().add(new THREE.Vector3(22, 18, 42));
+    const desired = midpoint.clone().add(new THREE.Vector3(58, 0, 0));
+    camera.up.copy(CAMERA_UP);
     camera.position.lerp(desired, 1 - Math.pow(0.0002, Math.max(delta, 0.001)));
     camera.lookAt(midpoint);
   }
